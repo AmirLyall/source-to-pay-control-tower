@@ -1,0 +1,7 @@
+# S2P Control Tower App Definition
+resources:
+  apps:
+    s2p_tower:
+      name: ${var.app_name}
+      source_code_path: ../app
+      description: "S2P Control Tower - Supplier management and compliance monitoring"

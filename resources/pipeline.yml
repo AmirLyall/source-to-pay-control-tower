@@ -1,0 +1,25 @@
+# S2P Lakeflow Pipeline Definition
+resources:
+  pipelines:
+    s2p_pipeline:
+      name: ${var.pipeline_name}
+      catalog: ${var.catalog}
+      target: ${var.gold_schema}
+      development: false
+      continuous: false
+      channel: CURRENT
+      photon: true
+      configuration:
+        catalog: ${var.catalog}
+        bronze_schema: ${var.bronze_schema}
+        silver_schema: ${var.silver_schema}
+        gold_schema: ${var.gold_schema}
+      libraries:
+        - notebook:
+            path: ../app/s2p_pipeline.sql
+      clusters:
+        - label: default
+          autoscale:
+            min_workers: 1
+            max_workers: 4
+            mode: ENHANCED

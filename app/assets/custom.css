@@ -1,0 +1,99 @@
+/* S2P Control Tower - Custom Styles */
+
+html, body, #react-entry-point, .dash-spinner-container, ._dash-loading {
+    background: white !important;
+    background-color: white !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+html {
+    height: 100%;
+    overflow-y: scroll;
+}
+
+body {
+    min-height: 100%;
+    overflow-x: hidden !important;
+    overflow-y: scroll !important;
+}
+
+#page-content {
+    min-height: 100vh;
+    background: white !important;
+    padding-bottom: 4rem !important;
+}
+
+/* Navigation links */
+.nav-link {
+    border-radius: 0.375rem;
+    transition: background-color 0.15s ease-in-out;
+}
+
+.nav-link:hover {
+    background-color: rgba(255, 255, 255, 0.15) !important;
+}
+
+.nav-item {
+    margin-bottom: 0.25rem;
+}
+
+/* Cards */
+.card {
+    border: none;
+    box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
+}
+
+.card-header {
+    background-color: #f8f9fa;
+    border-bottom: 1px solid #e9ecef;
+    font-weight: 500;
+}
+
+/* Tables */
+.table th {
+    background-color: #f8f9fa;
+    border-bottom: 2px solid #dee2e6;
+}
+
+/* Buttons */
+.btn-sm {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.875rem;
+}
+
+/* Toast notifications */
+.toast {
+    z-index: 9999;
+}
+
+/* KPI Cards */
+.kpi-card .card-body {
+    padding: 1.5rem;
+}
+
+/* Chart containers */
+.js-plotly-plot {
+    width: 100%;
+}
+
+/* Home page card hover effects */
+.home-card {
+    transition: transform 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+.home-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.1) !important;
+}
+
+/* Alert banner styles */
+.alert-banner {
+    border-radius: 12px;
+    border: none;
+}
+
+/* Compliance row hover */
+.compliance-row:hover {
+    background-color: #f8fafc !important;
+}

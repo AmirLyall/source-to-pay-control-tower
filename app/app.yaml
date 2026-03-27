@@ -1,0 +1,78 @@
+command:
+  - python
+  - app.py
+
+env:
+  # Unity Catalog (from bundle variables)
+  - name: S2P_CATALOG
+    value: ${var.catalog}
+  - name: S2P_BRONZE_SCHEMA
+    value: ${var.bronze_schema}
+  - name: S2P_SILVER_SCHEMA
+    value: ${var.silver_schema}
+  - name: S2P_GOLD_SCHEMA
+    value: ${var.gold_schema}
+  - name: S2P_OPERATIONAL_SCHEMA
+    value: ${var.operational_schema}
+
+  # SQL Warehouse
+  - name: S2P_WAREHOUSE_ID
+    value: ${var.warehouse_id}
+
+  # Genie Space (from resource reference)
+  - name: GENIE_SPACE_ID
+    value: ${var.genie_space_id}
+
+  # Pipeline
+  - name: S2P_PIPELINE_ID
+    value: ${var.pipeline_id}
+
+  # Dashboard
+  - name: S2P_DASHBOARD_ID
+    value: ${var.dashboard_id}
+
+  # Model Serving
+  - name: S2P_MODEL_ENDPOINT
+    value: ${var.model_endpoint_name}
+
+  # Lakebase (manual post-deploy - see DEPLOYMENT.md)
+  - name: S2P_LAKEBASE_PROJECT
+    value: ${var.lakebase_project_name}
+  - name: S2P_LAKEBASE_PROJECT_ID
+    value: ${var.lakebase_project_id}
+  - name: S2P_LAKEBASE_BRANCH_ID
+    value: ${var.lakebase_branch_id}
+  - name: S2P_LAKEBASE_ENDPOINT
+    value: ${var.lakebase_endpoint}
+  - name: S2P_LAKEBASE_ENDPOINT_PATH
+    value: ${var.lakebase_endpoint_path}
+
+  # Workspace
+  - name: S2P_WORKSPACE_ORG_ID
+    value: ${var.workspace_org_id}
+
+  # Volumes
+  - name: S2P_RAW_DATA_VOLUME
+    value: /Volumes/${var.catalog}/${var.bronze_schema}/raw_data
+  - name: S2P_SUPPLIER_DOCS_VOLUME
+    value: /Volumes/${var.catalog}/${var.bronze_schema}/supplier_documents
+
+resources:
+  - name: sql-warehouse
+    sql_warehouse:
+      id: ${var.warehouse_id}
+      permission: CAN_USE
+  - name: genie-space
+    genie_space:
+      id: ${var.genie_space_id}
+      permission: CAN_MANAGE
+  - name: serving-endpoint
+    serving_endpoint:
+      name: ${var.model_endpoint_name}
+      permission: CAN_QUERY
+  - name: supplier-documents
+    volume:
+      catalog_name: ${var.catalog}
+      schema_name: ${var.bronze_schema}
+      volume_name: supplier_documents
+      permission: READ_WRITE

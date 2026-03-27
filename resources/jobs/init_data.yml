@@ -1,0 +1,166 @@
+# S2P Data Initialization Job
+# Run this job after initial bundle deployment to set up data
+# This job creates schemas, generates data, runs the pipeline, and sets up all resources
+resources:
+  jobs:
+    init_s2p_data:
+      name: "[S2P] Initialize Data and Resources"
+      description: |
+        Complete initialization for S2P Control Tower:
+        1. Creates Unity Catalog schemas and volumes
+        2. Generates synthetic S2P data (or uploads sample data)
+        3. Runs the Lakeflow pipeline (bronze -> silver -> gold)
+        4. Creates compliance table with sample data
+        5. Registers ML model to Unity Catalog
+        6. Sets up Lakebase PostgreSQL schema and tables
+        7. Grants all permissions to app service principal
+
+      tags:
+        project: s2p-control-tower
+        type: initialization
+
+      tasks:
+        # Task 1: Create schemas and volumes
+        - task_key: create_schemas
+          description: "Create Unity Catalog schemas and volumes"
+          notebook_task:
+            notebook_path: ../notebooks/01_create_schemas
+            base_parameters:
+              catalog: ${var.catalog}
+              bronze_schema: ${var.bronze_schema}
+              silver_schema: ${var.silver_schema}
+              gold_schema: ${var.gold_schema}
+              operational_schema: ${var.operational_schema}
+          new_cluster:
+            spark_version: 14.3.x-scala2.12
+            num_workers: 0
+            spark_conf:
+              spark.master: local[*, 4]
+              spark.databricks.cluster.profile: singleNode
+            custom_tags:
+              ResourceClass: SingleNode
+
+        # Task 2: Generate synthetic data
+        - task_key: generate_data
+          description: "Generate synthetic S2P data"
+          depends_on:
+            - task_key: create_schemas
+          notebook_task:
+            notebook_path: ../notebooks/02_generate_synthetic_data
+            base_parameters:
+              catalog: ${var.catalog}
+              bronze_schema: ${var.bronze_schema}
+          new_cluster:
+            spark_version: 14.3.x-scala2.12
+            num_workers: 1
+            spark_conf:
+              spark.databricks.cluster.profile: serverless
+
+        # Task 3: Run the pipeline
+        - task_key: run_pipeline
+          description: "Run the Lakeflow pipeline to transform data"
+          depends_on:
+            - task_key: generate_data
+          pipeline_task:
+            pipeline_id: ${var.pipeline_id}
+            full_refresh: true
+
+        # Task 4: Setup compliance table
+        - task_key: setup_compliance
+          description: "Create compliance table and load sample data"
+          depends_on:
+            - task_key: run_pipeline
+          notebook_task:
+            notebook_path: ../notebooks/04_setup_compliance
+            base_parameters:
+              catalog: ${var.catalog}
+              gold_schema: ${var.gold_schema}
+              bronze_schema: ${var.bronze_schema}
+          new_cluster:
+            spark_version: 14.3.x-scala2.12
+            num_workers: 0
+            spark_conf:
+              spark.master: local[*, 4]
+              spark.databricks.cluster.profile: singleNode
+            custom_tags:
+              ResourceClass: SingleNode
+
+        # Task 5: Register ML model
+        - task_key: register_model
+          description: "Register supplier risk model to Unity Catalog"
+          depends_on:
+            - task_key: create_schemas
+          notebook_task:
+            notebook_path: ../notebooks/03_register_ml_model
+            base_parameters:
+              catalog: ${var.catalog}
+              operational_schema: ${var.operational_schema}
+              model_name: supplier_risk_scorer
+          new_cluster:
+            spark_version: 14.3.x-scala2.12
+            num_workers: 0
+            spark_conf:
+              spark.master: local[*, 4]
+              spark.databricks.cluster.profile: singleNode
+            custom_tags:
+              ResourceClass: SingleNode
+
+        # Task 6: Setup Lakebase (can run in parallel with data tasks)
+        - task_key: setup_lakebase
+          description: "Create Lakebase PostgreSQL schema and tables"
+          depends_on:
+            - task_key: create_schemas
+          notebook_task:
+            notebook_path: ../notebooks/05_setup_lakebase
+            base_parameters:
+              lakebase_project_name: ${var.lakebase_project_name}
+              lakebase_schema: ${var.lakebase_schema}
+          new_cluster:
+            spark_version: 14.3.x-scala2.12
+            num_workers: 0
+            spark_conf:
+              spark.master: local[*, 4]
+              spark.databricks.cluster.profile: singleNode
+            custom_tags:
+              ResourceClass: SingleNode
+
+        # Task 7: Setup permissions (runs after all resources are created)
+        - task_key: setup_permissions
+          description: "Grant all required permissions to app service principal"
+          depends_on:
+            - task_key: run_pipeline
+            - task_key: setup_compliance
+            - task_key: register_model
+            - task_key: setup_lakebase
+          notebook_task:
+            notebook_path: ../notebooks/07_setup_permissions
+            base_parameters:
+              app_name: ${var.app_name}
+              catalog: ${var.catalog}
+              bronze_schema: ${var.bronze_schema}
+              silver_schema: ${var.silver_schema}
+              gold_schema: ${var.gold_schema}
+              operational_schema: ${var.operational_schema}
+              warehouse_id: ${var.warehouse_id}
+              genie_space_id: ${var.genie_space_id}
+              model_endpoint_name: ${var.model_endpoint_name}
+              pipeline_id: ${var.pipeline_id}
+          new_cluster:
+            spark_version: 14.3.x-scala2.12
+            num_workers: 0
+            spark_conf:
+              spark.master: local[*, 4]
+              spark.databricks.cluster.profile: singleNode
+            custom_tags:
+              ResourceClass: SingleNode
+
+      schedule:
+        # No schedule - run manually for initialization
+        pause_status: PAUSED
+
+      # Email notifications (optional)
+      # email_notifications:
+      #   on_success:
+      #     - your-email@company.com
+      #   on_failure:
+      #     - your-email@company.com

@@ -1,0 +1,145 @@
+# Databricks Asset Bundle configuration for S2P Control Tower
+# This bundle deploys all resources needed for the Source-to-Pay demo application
+#
+# Usage:
+#   databricks bundle validate --target dev
+#   databricks bundle deploy --target prod
+#
+# For new workspace deployment, see DEPLOYMENT.md for post-deploy steps
+
+bundle:
+  name: s2p-control-tower
+
+variables:
+  # ==================== Unity Catalog ====================
+  catalog:
+    description: "Unity Catalog name for this deployment"
+    default: ${workspace.default_catalog}
+
+  bronze_schema:
+    description: "Bronze layer schema name"
+    default: s2p_bronze
+
+  silver_schema:
+    description: "Silver layer schema name"
+    default: s2p_silver
+
+  gold_schema:
+    description: "Gold layer schema name"
+    default: s2p_gold
+
+  operational_schema:
+    description: "Operational schema name (for ML models)"
+    default: s2p_operational
+
+  # ==================== SQL Warehouse ====================
+  warehouse_id:
+    description: "SQL Warehouse ID for queries"
+    # Will be set per-target or looked up
+
+  warehouse_name:
+    description: "SQL Warehouse name for lookup"
+    default: "Starter Warehouse"
+
+  # ==================== Genie Space ====================
+  genie_space_id:
+    description: "Genie Space ID (created manually post-deploy)"
+    # Will be set per-target after manual creation
+
+  # ==================== Lakeflow Pipeline ====================
+  pipeline_name:
+    description: "Lakeflow pipeline name"
+    default: s2p-etl-pipeline
+
+  pipeline_id:
+    description: "Lakeflow pipeline ID (set after first deploy)"
+    # Will reference ${resources.pipelines.s2p_pipeline.id} after deploy
+
+  # ==================== Lakebase PostgreSQL ====================
+  lakebase_project_name:
+    description: "Lakebase project name"
+    default: s2p-operations-db
+
+  lakebase_project_id:
+    description: "Lakebase project ID (created manually post-deploy)"
+    # Will be set per-target after manual creation
+
+  lakebase_branch_id:
+    description: "Lakebase branch ID"
+    # Will be set per-target after manual creation
+
+  lakebase_endpoint:
+    description: "Lakebase PostgreSQL endpoint hostname"
+    # Will be set per-target after manual creation
+
+  lakebase_endpoint_path:
+    description: "Lakebase endpoint path for SDK"
+    # Defaults to production branch primary endpoint
+
+  lakebase_schema:
+    description: "Lakebase schema name"
+    default: s2p_operations
+
+  # ==================== Model Serving ====================
+  model_endpoint_name:
+    description: "Model serving endpoint name"
+    default: supplier-risk-scorer
+
+  # ==================== AI/BI Dashboard ====================
+  dashboard_id:
+    description: "AI/BI Dashboard ID (created via bundle or manually)"
+    # Will reference ${resources.dashboards.s2p_dashboard.id} after deploy
+
+  # ==================== Workspace ====================
+  workspace_org_id:
+    description: "Workspace organization ID for embed URLs"
+    # Extracted from workspace URL or set manually
+
+  # ==================== App ====================
+  app_name:
+    description: "Databricks App name"
+    default: s2p-control-tower
+
+# Include resource definitions
+include:
+  - resources/*.yml
+
+# Target configurations
+targets:
+  # Development target (fevm-lyall-stable workspace)
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://fevm-lyall-stable-d0cd8n.cloud.databricks.com
+    variables:
+      catalog: lyall_stable_d0cd8n_catalog
+      warehouse_id: 9eb06d783a44a34d
+      genie_space_id: 01f121b2f3e01e41a35252fcdc16eb75
+      pipeline_id: dde274e1-609d-46b9-bd27-2d8d1e11eb82
+      dashboard_id: 01f121a4062c1acbb49ef14037e78c06
+      workspace_org_id: "7474658191055881"
+      # Lakebase settings for dev workspace
+      lakebase_project_id: 28cbfbb1-eb39-4ea2-9c8e-80dc5bdc1174
+      lakebase_branch_id: br-divine-butterfly-d2nqu7a4
+      lakebase_endpoint: ep-plain-forest-d276rwbi.database.us-east-1.cloud.databricks.com
+      lakebase_endpoint_path: projects/s2p-operations-db/branches/production/endpoints/primary
+
+  # Production target (to be configured for target workspace)
+  prod:
+    mode: production
+    workspace:
+      host: ${DATABRICKS_HOST}
+    variables:
+      # Override these for production workspace
+      catalog: ""  # Set to production catalog
+      warehouse_id: ""  # Set to production warehouse ID
+      genie_space_id: ""  # Create Genie Space and set ID
+      pipeline_id: ""  # Will be set after pipeline deploy
+      dashboard_id: ""  # Will be set after dashboard deploy
+      workspace_org_id: ""  # Extract from workspace URL
+      # Lakebase - create and set values
+      lakebase_project_id: ""
+      lakebase_branch_id: ""
+      lakebase_endpoint: ""
+      lakebase_endpoint_path: ""
