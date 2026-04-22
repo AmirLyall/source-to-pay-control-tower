@@ -107,6 +107,8 @@ BRONZE_SCHEMA = Config.BRONZE_SCHEMA
 SILVER_SCHEMA = Config.SILVER_SCHEMA
 OPERATIONAL_SCHEMA = Config.OPERATIONAL_SCHEMA
 MODEL_ENDPOINT = Config.MODEL_ENDPOINT_NAME
+MAS_ENDPOINT = Config.MAS_ENDPOINT_NAME
+KA_TILE_ID = Config.KA_TILE_ID
 APP_NAME = os.getenv("S2P_APP_NAME", "s2p-control-tower")
 
 # Lakebase connection info (from Config for portability)
@@ -215,6 +217,7 @@ NAV_ITEMS = [
     {"icon": "fa-check-circle", "text": "Payment Approvals", "href": "/approvals"},
     {"icon": "fa-file-invoice", "text": "Invoice Matching", "href": "/matching"},
     {"icon": "fa-file-contract", "text": "Compliance Intel", "href": "/compliance"},
+    {"icon": "fa-robot", "text": "AI Assistant", "href": "/assistant"},
     {"icon": "fa-comments", "text": "Genie Analytics", "href": "/genie"},
     {"icon": "fa-history", "text": "Audit Log", "href": "/audit"},
     {"icon": "fa-project-diagram", "text": "Architecture", "href": "/architecture"},
@@ -765,11 +768,15 @@ def create_approvals_page():
                         html.Div([
                             html.I(className="fas fa-clock fa-2x", style={"color": COLOR_WARNING}),
                         ], className="float-end"),
-                        html.H6("Pending Approvals", className="text-muted mb-1"),
+                        html.H6("Pending Approvals", className="text-muted mb-1", id="tooltip-pending-approvals", style={"cursor": "help"}),
                         html.H3(id="kpi-pending-count", children="—", className="mb-0"),
                         html.Small(id="kpi-pending-amount", children="", className="text-muted"),
                     ])
-                ], className="shadow-sm h-100")
+                ], className="shadow-sm h-100"),
+                dbc.Tooltip(
+                    "Invoices and purchase orders awaiting manager approval before payment can be processed. High numbers may indicate bottlenecks in the approval workflow.",
+                    target="tooltip-pending-approvals", placement="bottom"
+                ),
             ], width=3),
             dbc.Col([
                 dbc.Card([
@@ -777,11 +784,15 @@ def create_approvals_page():
                         html.Div([
                             html.I(className="fas fa-exclamation-triangle fa-2x", style={"color": COLOR_DANGER}),
                         ], className="float-end"),
-                        html.H6("Urgent / Past Due", className="text-muted mb-1"),
+                        html.H6("Urgent / Past Due", className="text-muted mb-1", id="tooltip-urgent-past-due", style={"cursor": "help"}),
                         html.H3(id="kpi-urgent-count", children="—", className="mb-0", style={"color": COLOR_DANGER}),
                         html.Small(id="kpi-urgent-amount", children="", className="text-muted"),
                     ])
-                ], className="shadow-sm h-100")
+                ], className="shadow-sm h-100"),
+                dbc.Tooltip(
+                    "Payments that have exceeded their due date or are at risk of missing early payment discount deadlines. These require immediate attention to avoid late fees or lost savings.",
+                    target="tooltip-urgent-past-due", placement="bottom"
+                ),
             ], width=3),
             dbc.Col([
                 dbc.Card([
@@ -789,11 +800,15 @@ def create_approvals_page():
                         html.Div([
                             html.I(className="fas fa-piggy-bank fa-2x", style={"color": COLOR_SUCCESS}),
                         ], className="float-end"),
-                        html.H6("Early Pay Savings", className="text-muted mb-1"),
+                        html.H6("Early Pay Savings", className="text-muted mb-1", id="tooltip-early-pay", style={"cursor": "help"}),
                         html.H3(id="kpi-discount-savings", children="—", className="mb-0", style={"color": COLOR_SUCCESS}),
                         html.Small(id="kpi-discount-count", children="", className="text-muted"),
                     ])
-                ], className="shadow-sm h-100")
+                ], className="shadow-sm h-100"),
+                dbc.Tooltip(
+                    "Potential savings from paying invoices early (e.g., '2/10 Net 30' means 2% discount if paid within 10 days). Capturing these discounts improves cash efficiency.",
+                    target="tooltip-early-pay", placement="bottom"
+                ),
             ], width=3),
             dbc.Col([
                 dbc.Card([
@@ -801,11 +816,15 @@ def create_approvals_page():
                         html.Div([
                             html.I(className="fas fa-chart-pie fa-2x", style={"color": COLOR_INFO}),
                         ], className="float-end"),
-                        html.H6("Budget Utilization", className="text-muted mb-1"),
+                        html.H6("Budget Utilization", className="text-muted mb-1", id="tooltip-budget-util", style={"cursor": "help"}),
                         html.H3(id="kpi-budget-pct", children="—", className="mb-0"),
                         html.Small(id="kpi-budget-remaining", children="", className="text-muted"),
                     ])
-                ], className="shadow-sm h-100")
+                ], className="shadow-sm h-100"),
+                dbc.Tooltip(
+                    "Percentage of allocated procurement budget spent. Track spending against budget limits to prevent overspending and optimize cash flow planning.",
+                    target="tooltip-budget-util", placement="bottom"
+                ),
             ], width=3),
         ], className="mb-4"),
 
@@ -1462,6 +1481,161 @@ def create_architecture_page():
     ])
 
 
+# ==================== AI ASSISTANT PAGE (Multi-Agent Supervisor) ====================
+def create_assistant_page():
+    """AI Assistant with Multi-Agent Supervisor orchestrating Analytics and Compliance agents"""
+
+    return html.Div([
+        # Header
+        dbc.Row([
+            dbc.Col([
+                html.H2("AI Assistant", className="mb-0",
+                        style={"fontWeight": "600", "color": COLOR_DARK}),
+                html.P("Ask questions about spend analytics or compliance policies",
+                       className="text-muted mb-0"),
+            ]),
+            dbc.Col([
+                html.A(
+                    dbc.Button([html.I(className="fas fa-external-link-alt me-2"), "Open in Databricks"],
+                               color="secondary", size="sm", outline=True),
+                    href=f"{WORKSPACE_URL}/ml/endpoints/{MAS_ENDPOINT}",
+                    target="_blank"
+                )
+            ], width="auto", className="d-flex align-items-center"),
+        ], className="mb-3 align-items-center"),
+
+        # Main chat interface - full width, uses available viewport height
+        dbc.Row([
+            dbc.Col([
+                dbc.Card([
+                    dbc.CardBody([
+                        # Chat history - uses remaining viewport height
+                        html.Div(id="assistant-chat-history", style={
+                            "height": "calc(100vh - 280px)",
+                            "minHeight": "400px",
+                            "overflowY": "auto",
+                            "padding": "1.5rem",
+                            "backgroundColor": "#f8fafc",
+                            "borderRadius": "8px",
+                            "marginBottom": "1rem"
+                        }, children=[
+                            # Welcome message with agent info and sample questions
+                            html.Div([
+                                html.Div([
+                                    html.I(className="fas fa-robot me-2", style={"color": COLOR_ACCENT}),
+                                    html.Strong("S2P Assistant"),
+                                ], className="mb-3"),
+                                html.P("I can help with questions about your source-to-pay data. Try asking:",
+                                       style={"color": "#475569", "marginBottom": "1.5rem"}),
+
+                                # Sample questions in a responsive grid
+                                dbc.Row([
+                                    # Analytics column
+                                    dbc.Col([
+                                        html.Div([
+                                            html.Span([
+                                                html.I(className="fas fa-chart-bar me-1"),
+                                                "Analytics"
+                                            ], style={"color": "#92400e", "fontWeight": "600", "fontSize": "0.85rem"}),
+                                        ], className="mb-2"),
+                                        html.Div([
+                                            dbc.Button("What is our total spend by category?",
+                                                       id={"type": "sample-question", "index": 0},
+                                                       color="light", size="sm", className="me-2 mb-2 text-start",
+                                                       style={"fontSize": "0.85rem", "borderRadius": "20px"}),
+                                            dbc.Button("Show top 5 suppliers by invoice volume",
+                                                       id={"type": "sample-question", "index": 1},
+                                                       color="light", size="sm", className="me-2 mb-2 text-start",
+                                                       style={"fontSize": "0.85rem", "borderRadius": "20px"}),
+                                        ]),
+                                    ], md=4, className="mb-3"),
+
+                                    # Compliance column
+                                    dbc.Col([
+                                        html.Div([
+                                            html.Span([
+                                                html.I(className="fas fa-book me-1"),
+                                                "Compliance"
+                                            ], style={"color": "#1e40af", "fontWeight": "600", "fontSize": "0.85rem"}),
+                                        ], className="mb-2"),
+                                        html.Div([
+                                            dbc.Button("What is the approval threshold for purchases over $100k?",
+                                                       id={"type": "sample-question", "index": 2},
+                                                       color="light", size="sm", className="me-2 mb-2 text-start",
+                                                       style={"fontSize": "0.85rem", "borderRadius": "20px"}),
+                                            dbc.Button("Summarize our procurement policy",
+                                                       id={"type": "sample-question", "index": 3},
+                                                       color="light", size="sm", className="me-2 mb-2 text-start",
+                                                       style={"fontSize": "0.85rem", "borderRadius": "20px"}),
+                                        ]),
+                                    ], md=4, className="mb-3"),
+
+                                    # Risk column
+                                    dbc.Col([
+                                        html.Div([
+                                            html.Span([
+                                                html.I(className="fas fa-shield-alt me-1"),
+                                                "Risk & Performance"
+                                            ], style={"color": "#9a3412", "fontWeight": "600", "fontSize": "0.85rem"}),
+                                        ], className="mb-2"),
+                                        html.Div([
+                                            dbc.Button("What is the risk score for Advanced Logistics Ltd?",
+                                                       id={"type": "sample-question", "index": 4},
+                                                       color="light", size="sm", className="me-2 mb-2 text-start",
+                                                       style={"fontSize": "0.85rem", "borderRadius": "20px"}),
+                                            dbc.Button("Show risk factors for Advanced Materials Industries",
+                                                       id={"type": "sample-question", "index": 5},
+                                                       color="light", size="sm", className="me-2 mb-2 text-start",
+                                                       style={"fontSize": "0.85rem", "borderRadius": "20px"}),
+                                        ]),
+                                    ], md=4, className="mb-3"),
+                                ]),
+                            ], style={
+                                "backgroundColor": "white",
+                                "padding": "1.5rem",
+                                "borderRadius": "8px",
+                                "border": "1px solid #e2e8f0"
+                            })
+                        ]),
+
+                        # Input area
+                        dcc.Loading(
+                            id="assistant-input-loading",
+                            type="circle",
+                            color=COLOR_ACCENT,
+                            children=[
+                                dbc.InputGroup([
+                                    dbc.Input(
+                                        id="assistant-question-input",
+                                        placeholder="Ask about spend, compliance policies, or supplier risk...",
+                                        type="text",
+                                        style={"borderRadius": "8px 0 0 8px", "padding": "0.75rem"},
+                                        n_submit=0
+                                    ),
+                                    dbc.Button([
+                                        html.I(className="fas fa-paper-plane", id="assistant-btn-icon")
+                                    ], id="assistant-ask-btn", color="primary",
+                                       style={"borderRadius": "0 8px 8px 0", "padding": "0.75rem 1.25rem"})
+                                ], size="lg"),
+                            ]
+                        ),
+                    ])
+                ], className="shadow-sm"),
+            ], lg=10, className="mx-auto"),
+        ], className="justify-content-center"),
+
+        # Hidden elements required by callbacks (no longer displayed)
+        html.Div([
+            html.Div(id="assistant-response-agent", style={"display": "none"}),
+            html.Div(id="assistant-response-content", style={"display": "none"}),
+            html.Span(id="assistant-agent-badge", style={"display": "none"}),
+        ]),
+
+        # Store for conversation state
+        dcc.Store(id="assistant-conversation-store", data={"conversation_id": None, "messages": [], "last_agent": None}),
+    ])
+
+
 # ==================== GENIE ANALYTICS PAGE ====================
 def create_genie_page():
     """Embedded Genie Analytics with natural language chat interface"""
@@ -1601,6 +1775,8 @@ def render_page(pathname):
         return create_matching_page(), page_data
     elif pathname == "/compliance":
         return create_compliance_page(), page_data
+    elif pathname == "/assistant":
+        return create_assistant_page(), page_data
     elif pathname == "/audit":
         return create_audit_page(), page_data
     elif pathname == "/genie":
@@ -2096,34 +2272,58 @@ def load_matching_page_data(pathname):
                 kpi_data[row[0]] = {"count": int(row[1]), "variance": float(row[2] or 0)}
 
         kpi_cards = dbc.Row([
-            dbc.Col(dbc.Card([
-                dbc.CardBody([
-                    html.H3(kpi_data.get("Price Variance", {}).get("count", 0), className="mb-0", style={"color": COLOR_DANGER}),
-                    html.Small("Price Variances", className="text-muted"),
-                    html.Div(f"${kpi_data.get('Price Variance', {}).get('variance', 0):,.0f}", className="small text-muted")
-                ], className="text-center py-2")
-            ], className="shadow-sm", style={"border": f"2px solid {COLOR_DANGER}"}), md=3),
-            dbc.Col(dbc.Card([
-                dbc.CardBody([
-                    html.H3(kpi_data.get("Quantity Variance", {}).get("count", 0), className="mb-0", style={"color": COLOR_WARNING}),
-                    html.Small("Qty Variances", className="text-muted"),
-                    html.Div(f"${kpi_data.get('Quantity Variance', {}).get('variance', 0):,.0f}", className="small text-muted")
-                ], className="text-center py-2")
-            ], className="shadow-sm", style={"border": f"2px solid {COLOR_WARNING}"}), md=3),
-            dbc.Col(dbc.Card([
-                dbc.CardBody([
-                    html.H3(kpi_data.get("Missing GR", {}).get("count", 0), className="mb-0", style={"color": COLOR_INFO}),
-                    html.Small("Missing GR", className="text-muted"),
-                    html.Div("Awaiting receipt", className="small text-muted")
-                ], className="text-center py-2")
-            ], className="shadow-sm", style={"border": f"2px solid {COLOR_INFO}"}), md=3),
-            dbc.Col(dbc.Card([
-                dbc.CardBody([
-                    html.H3(kpi_data.get("Missing Invoice", {}).get("count", 0), className="mb-0", style={"color": COLOR_MEDIUM}),
-                    html.Small("Missing Invoice", className="text-muted"),
-                    html.Div("Awaiting invoice", className="small text-muted")
-                ], className="text-center py-2")
-            ], className="shadow-sm", style={"border": f"2px solid {COLOR_MEDIUM}"}), md=3),
+            dbc.Col([
+                dbc.Card([
+                    dbc.CardBody([
+                        html.H3(kpi_data.get("Price Variance", {}).get("count", 0), className="mb-0", style={"color": COLOR_DANGER}),
+                        html.Small("Price Variances", className="text-muted", id="tooltip-price-var", style={"cursor": "help"}),
+                        html.Div(f"${kpi_data.get('Price Variance', {}).get('variance', 0):,.0f}", className="small text-muted")
+                    ], className="text-center py-2")
+                ], className="shadow-sm", style={"border": f"2px solid {COLOR_DANGER}"}),
+                dbc.Tooltip(
+                    "Invoice price differs from PO price. Common causes: price changes, incorrect invoicing, or contract terms not applied. Requires review before payment.",
+                    target="tooltip-price-var", placement="bottom"
+                ),
+            ], md=3),
+            dbc.Col([
+                dbc.Card([
+                    dbc.CardBody([
+                        html.H3(kpi_data.get("Quantity Variance", {}).get("count", 0), className="mb-0", style={"color": COLOR_WARNING}),
+                        html.Small("Qty Variances", className="text-muted", id="tooltip-qty-var", style={"cursor": "help"}),
+                        html.Div(f"${kpi_data.get('Quantity Variance', {}).get('variance', 0):,.0f}", className="small text-muted")
+                    ], className="text-center py-2")
+                ], className="shadow-sm", style={"border": f"2px solid {COLOR_WARNING}"}),
+                dbc.Tooltip(
+                    "Invoiced quantity differs from what was ordered (PO) or received (GR). May indicate partial shipments, over/under delivery, or data entry errors.",
+                    target="tooltip-qty-var", placement="bottom"
+                ),
+            ], md=3),
+            dbc.Col([
+                dbc.Card([
+                    dbc.CardBody([
+                        html.H3(kpi_data.get("Missing GR", {}).get("count", 0), className="mb-0", style={"color": COLOR_INFO}),
+                        html.Small("Missing GR", className="text-muted", id="tooltip-missing-gr", style={"cursor": "help"}),
+                        html.Div("Awaiting receipt", className="small text-muted")
+                    ], className="text-center py-2")
+                ], className="shadow-sm", style={"border": f"2px solid {COLOR_INFO}"}),
+                dbc.Tooltip(
+                    "Goods Receipt (GR) not recorded for this PO/Invoice. The warehouse or receiving team needs to confirm physical receipt of goods before payment can proceed.",
+                    target="tooltip-missing-gr", placement="bottom"
+                ),
+            ], md=3),
+            dbc.Col([
+                dbc.Card([
+                    dbc.CardBody([
+                        html.H3(kpi_data.get("Missing Invoice", {}).get("count", 0), className="mb-0", style={"color": COLOR_MEDIUM}),
+                        html.Small("Missing Invoice", className="text-muted", id="tooltip-missing-inv", style={"cursor": "help"}),
+                        html.Div("Awaiting invoice", className="small text-muted")
+                    ], className="text-center py-2")
+                ], className="shadow-sm", style={"border": f"2px solid {COLOR_MEDIUM}"}),
+                dbc.Tooltip(
+                    "Goods received but no invoice from supplier yet. May need to follow up with vendor or check if invoice was sent to wrong address/contact.",
+                    target="tooltip-missing-inv", placement="bottom"
+                ),
+            ], md=3),
         ])
 
         # Build supplier options
@@ -3056,42 +3256,66 @@ def load_compliance_page_data(pathname, refresh_clicks):
         summary = document_client.get_compliance_summary()
 
         kpi_cards = dbc.Row([
-            dbc.Col(dbc.Card([
-                dbc.CardBody([
-                    html.H3(summary.get("suppliers_monitored", 0), className="mb-0",
-                            style={"color": COLOR_DARK}),
-                    html.Small("Suppliers Monitored", className="text-muted"),
-                ], className="text-center py-2")
-            ], className="shadow-sm", style={"border": f"2px solid {COLOR_DARK}"}), md=3),
+            dbc.Col([
+                dbc.Card([
+                    dbc.CardBody([
+                        html.H3(summary.get("suppliers_monitored", 0), className="mb-0",
+                                style={"color": COLOR_DARK}),
+                        html.Small("Suppliers Monitored", className="text-muted", id="tooltip-suppliers-monitored", style={"cursor": "help"}),
+                    ], className="text-center py-2")
+                ], className="shadow-sm", style={"border": f"2px solid {COLOR_DARK}"}),
+                dbc.Tooltip(
+                    "Total number of suppliers with active compliance tracking. These suppliers have submitted certifications or are required to maintain specific compliance documents.",
+                    target="tooltip-suppliers-monitored", placement="bottom"
+                ),
+            ], md=3),
 
-            dbc.Col(dbc.Card([
-                dbc.CardBody([
-                    html.H3(f"{summary.get('valid_pct', 0):.0f}%", className="mb-0",
-                            style={"color": COLOR_SUCCESS}),
-                    html.Small("Valid Certifications", className="text-muted"),
-                    html.Div(f"{summary.get('valid_count', 0)} of {summary.get('total_certifications', 0)}",
-                             className="small text-muted")
-                ], className="text-center py-2")
-            ], className="shadow-sm", style={"border": f"2px solid {COLOR_SUCCESS}"}), md=3),
+            dbc.Col([
+                dbc.Card([
+                    dbc.CardBody([
+                        html.H3(f"{summary.get('valid_pct', 0):.0f}%", className="mb-0",
+                                style={"color": COLOR_SUCCESS}),
+                        html.Small("Valid Certifications", className="text-muted", id="tooltip-valid-certs", style={"cursor": "help"}),
+                        html.Div(f"{summary.get('valid_count', 0)} of {summary.get('total_certifications', 0)}",
+                                 className="small text-muted")
+                    ], className="text-center py-2")
+                ], className="shadow-sm", style={"border": f"2px solid {COLOR_SUCCESS}"}),
+                dbc.Tooltip(
+                    "Percentage of supplier certifications that are current and valid (not expired). Includes ISO 9001 quality, ISO 14001 environmental, safety certificates, and audit reports.",
+                    target="tooltip-valid-certs", placement="bottom"
+                ),
+            ], md=3),
 
-            dbc.Col(dbc.Card([
-                dbc.CardBody([
-                    html.H3(summary.get("expiring_count", 0), className="mb-0",
-                            style={"color": COLOR_WARNING}),
-                    html.Small("Expiring Soon", className="text-muted"),
-                    html.Div("< 90 days", className="small text-muted")
-                ], className="text-center py-2")
-            ], className="shadow-sm", style={"border": f"2px solid {COLOR_WARNING}"}), md=3),
+            dbc.Col([
+                dbc.Card([
+                    dbc.CardBody([
+                        html.H3(summary.get("expiring_count", 0), className="mb-0",
+                                style={"color": COLOR_WARNING}),
+                        html.Small("Expiring Soon", className="text-muted", id="tooltip-expiring-soon", style={"cursor": "help"}),
+                        html.Div("< 90 days", className="small text-muted")
+                    ], className="text-center py-2")
+                ], className="shadow-sm", style={"border": f"2px solid {COLOR_WARNING}"}),
+                dbc.Tooltip(
+                    "Certifications expiring within 90 days. Proactively request renewals from suppliers to avoid compliance gaps that could disrupt purchasing.",
+                    target="tooltip-expiring-soon", placement="bottom"
+                ),
+            ], md=3),
 
-            dbc.Col(dbc.Card([
-                dbc.CardBody([
-                    html.H3(summary.get("total_gaps", 0), className="mb-0",
-                            style={"color": COLOR_DANGER}),
-                    html.Small("Compliance Gaps", className="text-muted"),
-                    html.Div(f"Avg Score: {summary.get('avg_audit_score', 0):.0f}",
-                             className="small text-muted")
-                ], className="text-center py-2")
-            ], className="shadow-sm", style={"border": f"2px solid {COLOR_DANGER}"}), md=3),
+            dbc.Col([
+                dbc.Card([
+                    dbc.CardBody([
+                        html.H3(summary.get("total_gaps", 0), className="mb-0",
+                                style={"color": COLOR_DANGER}),
+                        html.Small("Compliance Gaps", className="text-muted", id="tooltip-compliance-gaps", style={"cursor": "help"}),
+                        html.Div(f"Avg Score: {summary.get('avg_audit_score', 0):.0f}",
+                                 className="small text-muted")
+                    ], className="text-center py-2")
+                ], className="shadow-sm", style={"border": f"2px solid {COLOR_DANGER}"}),
+                dbc.Tooltip(
+                    "Missing or expired certifications that need attention. Gaps may require supplier outreach or could trigger purchase blocks per company policy.",
+                    target="tooltip-compliance-gaps", placement="bottom"
+                ),
+            ], md=3),
         ])
 
         # Get supplier dropdown options
@@ -4168,6 +4392,320 @@ def handle_genie_question(n_clicks, n_submit, question, chat_history, conv_state
             new_history = [chat_history, error_message]
 
         return new_history, None, None, "Error", conv_state, ""
+
+
+# ==================== AI ASSISTANT (MAS) CALLBACKS ====================
+
+# Sample question click handler
+@callback(
+    Output("assistant-question-input", "value", allow_duplicate=True),
+    Input({"type": "sample-question", "index": ALL}, "n_clicks"),
+    prevent_initial_call=True
+)
+def handle_sample_question_click(n_clicks_list):
+    """Populate input with sample question when clicked"""
+    from dash import ctx
+    if not any(n_clicks_list):
+        raise PreventUpdate
+
+    # Sample questions mapping
+    sample_questions = {
+        0: "What is our total spend by category?",
+        1: "Show top 5 suppliers by invoice volume",
+        2: "What is the approval threshold for purchases over $100k?",
+        3: "Summarize our procurement policy",
+        4: "What is the risk score for Advanced Logistics Ltd?",
+        5: "Show risk factors for Advanced Materials Industries",
+    }
+
+    triggered = ctx.triggered_id
+    if triggered and isinstance(triggered, dict):
+        index = triggered.get("index")
+        return sample_questions.get(index, "")
+
+    raise PreventUpdate
+
+
+@callback(
+    Output("assistant-chat-history", "children"),
+    Output("assistant-response-content", "children"),
+    Output("assistant-agent-badge", "children"),
+    Output("assistant-conversation-store", "data"),
+    Output("assistant-question-input", "value"),
+    Input("assistant-ask-btn", "n_clicks"),
+    Input("assistant-question-input", "n_submit"),
+    State("assistant-question-input", "value"),
+    State("assistant-chat-history", "children"),
+    State("assistant-conversation-store", "data"),
+    prevent_initial_call=True
+)
+def handle_assistant_question(n_clicks, n_submit, question, chat_history, conv_state):
+    """Handle AI Assistant question via Multi-Agent Supervisor"""
+    if (not n_clicks and not n_submit) or not question or not question.strip():
+        raise PreventUpdate
+
+    import os
+    import requests
+    from databricks.sdk import WorkspaceClient
+
+    # Agent badge colors and styling
+    AGENT_COLORS = {
+        "analytics": {"bg": "#fef3c7", "border": "#fcd34d", "text": "#92400e", "icon": "fa-chart-bar"},
+        "analytics_agent": {"bg": "#fef3c7", "border": "#fcd34d", "text": "#92400e", "icon": "fa-chart-bar"},
+        "compliance": {"bg": "#dbeafe", "border": "#93c5fd", "text": "#1e40af", "icon": "fa-book"},
+        "compliance_agent": {"bg": "#dbeafe", "border": "#93c5fd", "text": "#1e40af", "icon": "fa-book"},
+        "risk": {"bg": "#ffedd5", "border": "#fdba74", "text": "#9a3412", "icon": "fa-shield-alt"},
+        "supervisor": {"bg": "#f3e8ff", "border": "#c4b5fd", "text": "#6b21a8", "icon": "fa-sitemap"},
+    }
+
+    def create_agent_badge(agent_name):
+        # Normalize agent name
+        agent_key = agent_name.lower().replace(" ", "_")
+        colors = AGENT_COLORS.get(agent_key, {"bg": "#f1f5f9", "border": "#cbd5e1", "text": "#475569", "icon": "fa-robot"})
+        display_name = agent_name.replace("_", " ").title()
+        return html.Span([
+            html.I(className=f"fas {colors['icon']} me-1"),
+            display_name
+        ], style={
+            "backgroundColor": colors["bg"],
+            "border": f"1px solid {colors['border']}",
+            "color": colors["text"],
+            "padding": "0.25rem 0.5rem",
+            "borderRadius": "4px",
+            "fontSize": "0.75rem",
+            "fontWeight": "600"
+        })
+
+    try:
+        w = WorkspaceClient()
+
+        # Add user message to chat
+        user_message = html.Div([
+            html.Div([
+                html.I(className="fas fa-user me-2", style={"color": "#3b82f6"}),
+                html.Strong("You"),
+            ], className="mb-2"),
+            html.P(question, className="mb-0", style={"color": "#1e293b"}),
+        ], style={
+            "backgroundColor": "#eff6ff",
+            "padding": "1rem",
+            "borderRadius": "8px",
+            "border": "1px solid #bfdbfe",
+            "marginBottom": "1rem"
+        })
+
+        sql_query = None
+        response_text = ""
+        agent_name = "supervisor"
+
+        try:
+            # Query the Multi-Agent Supervisor endpoint
+            mas_endpoint = Config.MAS_ENDPOINT_NAME
+
+            # Build input for the MAS agent (uses 'input' field, not 'messages')
+            mas_payload = {
+                "input": [
+                    {"role": "user", "content": question}
+                ]
+            }
+
+            # Call MAS via /invocations path (standard serving endpoint path)
+            # Get auth headers from the workspace client's config
+            try:
+                workspace_host = w.config.host.rstrip("/")
+
+                # Get authentication headers from SDK (works for OAuth, PAT, etc.)
+                auth_headers = w.config.authenticate()
+
+                # Build full URL for serving endpoint
+                agent_url = f"{workspace_host}/serving-endpoints/{mas_endpoint}/invocations"
+
+                headers = {
+                    **auth_headers,
+                    "Content-Type": "application/json"
+                }
+
+                mas_response = requests.post(
+                    agent_url,
+                    json=mas_payload,
+                    headers=headers,
+                    timeout=60
+                )
+
+                if mas_response.status_code == 200:
+                    mas_result = mas_response.json()
+                    mas_response_ok = True
+                else:
+                    mas_result = None
+                    mas_response_ok = False
+                    response_text = f"MAS endpoint returned status {mas_response.status_code}: {mas_response.text[:300]}"
+
+            except requests.exceptions.Timeout:
+                mas_result = None
+                mas_response_ok = False
+                response_text = "Request to Multi-Agent Supervisor timed out. Please try again."
+            except Exception as sdk_error:
+                mas_result = None
+                mas_response_ok = False
+                response_text = f"Error calling MAS endpoint: {str(sdk_error)}"
+
+            if mas_response_ok and mas_result:
+
+                # Extract response from MAS
+                # MAS returns output array with messages from various agents
+                if "output" in mas_result and isinstance(mas_result["output"], list):
+                    # Find the last assistant message with actual content
+                    for output_item in reversed(mas_result["output"]):
+                        if output_item.get("type") == "message" and output_item.get("role") == "assistant":
+                            content_list = output_item.get("content", [])
+                            for content_item in content_list:
+                                if content_item.get("type") == "output_text":
+                                    text = content_item.get("text", "")
+                                    # Skip agent name tags
+                                    if not text.startswith("<name>"):
+                                        response_text = text
+                                        break
+                            if response_text:
+                                break
+
+                    # Try to find which agent was used from function calls or name tags
+                    for output_item in mas_result["output"]:
+                        if output_item.get("type") == "function_call":
+                            agent_name = output_item.get("name", "supervisor")
+                            break
+                        elif output_item.get("type") == "message":
+                            content_list = output_item.get("content", [])
+                            for content_item in content_list:
+                                text = content_item.get("text", "")
+                                if text.startswith("<name>") and text.endswith("</name>"):
+                                    found_agent = text.replace("<name>", "").replace("</name>", "")
+                                    if found_agent != "S2P_Supervisor_Agent":
+                                        agent_name = found_agent
+                                        break
+
+                elif "choices" in mas_result and len(mas_result["choices"]) > 0:
+                    # Alternative chat completion format
+                    choice = mas_result["choices"][0]
+                    message = choice.get("message", {})
+                    response_text = message.get("content", "")
+                    if "agent_name" in message:
+                        agent_name = message["agent_name"]
+
+                elif "content" in mas_result:
+                    response_text = mas_result["content"]
+
+                else:
+                    # Raw response fallback
+                    response_text = str(mas_result)
+
+                if not response_text:
+                    response_text = "The supervisor processed your query but returned an empty response."
+
+            conv_state["last_agent"] = agent_name
+
+        except Exception as e:
+            error_msg = str(e)
+            if "NOT_FOUND" in error_msg or "404" in error_msg:
+                response_text = f"Multi-Agent Supervisor endpoint '{mas_endpoint}' not found. Please ensure the endpoint is deployed and running."
+            elif "SERVICE_UNAVAILABLE" in error_msg or "503" in error_msg:
+                response_text = f"Multi-Agent Supervisor endpoint is not ready. The endpoint may still be provisioning. Please wait a few minutes and try again."
+            elif "PERMISSION_DENIED" in error_msg or "401" in error_msg or "403" in error_msg:
+                response_text = f"Permission denied when calling Multi-Agent Supervisor. Please check endpoint permissions."
+            else:
+                response_text = f"Error querying Multi-Agent Supervisor: {error_msg}"
+
+        # Build assistant response message
+        parsed_text = parse_markdown_text(response_text) if response_text else "I've processed your query."
+
+        agent_badge = create_agent_badge(agent_name)
+
+        assistant_message = html.Div([
+            html.Div([
+                html.I(className="fas fa-robot me-2", style={"color": COLOR_ACCENT}),
+                html.Strong("AI Assistant"),
+                html.Span(" via ", style={"color": "#94a3b8", "fontWeight": "normal"}),
+                agent_badge,
+            ], className="mb-2"),
+            html.Div(parsed_text, style={"color": "#475569", "lineHeight": "1.6"}),
+        ], style={
+            "backgroundColor": "white",
+            "padding": "1rem",
+            "borderRadius": "8px",
+            "border": "1px solid #e2e8f0",
+            "marginBottom": "1rem"
+        })
+
+        # Update chat history
+        if isinstance(chat_history, list):
+            new_history = chat_history + [user_message, assistant_message]
+        else:
+            new_history = [chat_history, user_message, assistant_message]
+
+        # Build response content panel
+        response_content = []
+
+        # Add SQL display if present
+        if sql_query:
+            response_content.append(
+                html.Details([
+                    html.Summary([
+                        html.I(className="fas fa-code me-2"),
+                        "Generated SQL"
+                    ], style={
+                        "cursor": "pointer", "color": "#3b82f6", "fontWeight": "600", "marginBottom": "0.5rem"
+                    }),
+                    html.Pre(sql_query, style={
+                        "backgroundColor": "#1e293b",
+                        "color": "#e2e8f0",
+                        "padding": "1rem",
+                        "borderRadius": "8px",
+                        "fontSize": "0.8rem",
+                        "overflowX": "auto",
+                        "whiteSpace": "pre-wrap",
+                        "marginTop": "0.5rem"
+                    })
+                ], open=True, className="mb-3")
+            )
+
+        # Add full response text
+        response_content.append(
+            html.Div([
+                html.H6([
+                    html.I(className=f"fas {AGENT_COLORS.get(agent_name.lower(), {}).get('icon', 'fa-robot')} me-2"),
+                    f"{agent_name.title()} Response"
+                ], style={"color": AGENT_COLORS.get(agent_name.lower(), {}).get("text", COLOR_DARK)}),
+                html.Div(parsed_text, style={
+                    "backgroundColor": "#f8fafc",
+                    "padding": "1rem",
+                    "borderRadius": "8px",
+                    "lineHeight": "1.6"
+                })
+            ])
+        )
+
+        return new_history, response_content, agent_badge, conv_state, ""
+
+    except Exception as e:
+        error_message = html.Div([
+            html.Div([
+                html.I(className="fas fa-exclamation-circle me-2", style={"color": "#dc2626"}),
+                html.Strong("Error"),
+            ], className="mb-2"),
+            html.P(f"Error processing question: {str(e)}", className="mb-0"),
+        ], style={
+            "backgroundColor": "#fef2f2",
+            "padding": "1rem",
+            "borderRadius": "8px",
+            "border": "1px solid #fecaca",
+            "marginBottom": "1rem"
+        })
+
+        if isinstance(chat_history, list):
+            new_history = chat_history + [error_message]
+        else:
+            new_history = [chat_history, error_message]
+
+        return new_history, None, None, conv_state, ""
 
 
 # ==================== SUPPLIER DATA CALLBACKS ====================

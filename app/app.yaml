@@ -21,7 +21,7 @@ env:
 
   # Genie Space
   - name: GENIE_SPACE_ID
-    value: "01f13cfaaeb71fa891e6a1ffb7952d84"
+    value: "01f13e8bd2e213b3953f5ce0ee8ddb58"
 
   # Pipeline
   - name: S2P_PIPELINE_ID
@@ -34,6 +34,12 @@ env:
   # Model Serving
   - name: S2P_MODEL_ENDPOINT
     value: supplier-risk-scorer
+
+  # Multi-Agent Supervisor
+  - name: S2P_MAS_ENDPOINT
+    value: mas-26c74dd3-endpoint
+  - name: S2P_KA_TILE_ID
+    value: 8d4622dd-f69a-4cfd-89b9-388833757679
 
   # Lakebase
   - name: S2P_LAKEBASE_PROJECT
@@ -65,6 +71,14 @@ resources:
   - name: serving-endpoint
     serving_endpoint:
       name: supplier-risk-scorer
+      permission: CAN_QUERY
+  - name: mas-endpoint
+    serving_endpoint:
+      name: mas-26c74dd3-endpoint
+      permission: CAN_QUERY
+  - name: ka-endpoint
+    serving_endpoint:
+      name: ka-8d4622dd-endpoint
       permission: CAN_QUERY
   - name: supplier-documents
     volume:

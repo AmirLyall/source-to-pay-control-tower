@@ -55,6 +55,11 @@ class Config:
     # ==================== Model Serving ====================
     MODEL_ENDPOINT_NAME = os.getenv("S2P_MODEL_ENDPOINT", "supplier-risk-scorer")
 
+    # ==================== Multi-Agent Supervisor ====================
+    MAS_ENDPOINT_NAME = os.getenv("S2P_MAS_ENDPOINT", "mas-26c74dd3-endpoint")
+    KA_TILE_ID = os.getenv("S2P_KA_TILE_ID", "8d4622dd-f69a-4cfd-89b9-388833757679")
+    KA_ENDPOINT_NAME = os.getenv("S2P_KA_ENDPOINT", "ka-8d4622dd-endpoint")
+
     # ==================== AI/BI Dashboard ====================
     DASHBOARD_ID = os.getenv("S2P_DASHBOARD_ID", "01f121a4062c1acbb49ef14037e78c06")
 
