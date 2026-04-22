@@ -21,7 +21,7 @@ env:
 
   # Genie Space
   - name: GENIE_SPACE_ID
-    value: "01f13e8bd2e213b3953f5ce0ee8ddb58"
+    value: "01f13e95ef861e4aaac6a3202a83ef36"
 
   # Pipeline
   - name: S2P_PIPELINE_ID
