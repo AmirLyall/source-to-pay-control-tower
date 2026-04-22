@@ -3,6 +3,7 @@ S2P Control Tower - Databricks App
 Source-to-Pay analytics and operational management
 """
 import os
+import re
 import dash
 from dash import html, dcc, Input, Output, State, callback, MATCH, ALL, no_update, dash_table
 import dash_bootstrap_components as dbc
@@ -10,6 +11,9 @@ import dash_cytoscape as cyto
 from dash.exceptions import PreventUpdate
 import json
 from datetime import datetime
+import plotly.express as px
+import plotly.graph_objects as go
+import pandas as pd
 
 # Load extra cytoscape layouts
 cyto.load_extra_layouts()
@@ -4394,6 +4398,250 @@ def handle_genie_question(n_clicks, n_submit, question, chat_history, conv_state
         return new_history, None, None, "Error", conv_state, ""
 
 
+# ==================== AI ASSISTANT VISUALIZATION HELPERS ====================
+
+def extract_sql_from_response(text):
+    """Extract SQL query from MAS response text.
+
+    MAS/Genie responses often include SQL in markdown code blocks.
+    Returns the SQL query if found, None otherwise.
+    """
+    if not text:
+        return None
+
+    # Try to find SQL in markdown code blocks (```sql ... ``` or ``` ... ```)
+    sql_block_pattern = r'```(?:sql)?\s*(SELECT[\s\S]*?)```'
+    matches = re.findall(sql_block_pattern, text, re.IGNORECASE)
+    if matches:
+        return matches[0].strip()
+
+    # Try to find inline SQL (starts with SELECT)
+    select_pattern = r'\b(SELECT\s+[\s\S]*?(?:FROM[\s\S]*?)?(?:;|$))'
+    matches = re.findall(select_pattern, text, re.IGNORECASE)
+    if matches:
+        # Take the longest match (most complete query)
+        return max(matches, key=len).strip().rstrip(';')
+
+    return None
+
+
+def execute_analytics_sql(sql_query, warehouse_id):
+    """Execute SQL query using Databricks SQL Statement API.
+
+    Returns a tuple of (columns, rows) or (None, None) on error.
+    """
+    import requests
+    from databricks.sdk import WorkspaceClient
+
+    try:
+        w = WorkspaceClient()
+        workspace_host = w.config.host.rstrip("/")
+        auth_headers = w.config.authenticate()
+
+        # Use the SQL Statement Execution API
+        statement_url = f"{workspace_host}/api/2.0/sql/statements"
+
+        payload = {
+            "warehouse_id": warehouse_id,
+            "statement": sql_query,
+            "wait_timeout": "30s"
+        }
+
+        response = requests.post(
+            statement_url,
+            json=payload,
+            headers={**auth_headers, "Content-Type": "application/json"},
+            timeout=35
+        )
+
+        if response.status_code != 200:
+            return None, None
+
+        result = response.json()
+
+        # Check if statement succeeded
+        if result.get("status", {}).get("state") != "SUCCEEDED":
+            return None, None
+
+        # Extract columns and data
+        manifest = result.get("manifest", {})
+        columns = [col.get("name") for col in manifest.get("schema", {}).get("columns", [])]
+        data = result.get("result", {}).get("data_array", [])
+
+        if columns and data:
+            return columns, data
+
+        return None, None
+
+    except Exception:
+        return None, None
+
+
+def create_visualization_from_data(columns, rows, question):
+    """Create an appropriate visualization based on the data and question.
+
+    Returns a dcc.Graph component with a Plotly chart, or None if visualization isn't appropriate.
+    """
+    if not columns or not rows or len(rows) == 0:
+        return None
+
+    # Convert to pandas DataFrame for easier manipulation
+    df = pd.DataFrame(rows, columns=columns)
+
+    # Detect chart type based on columns and question
+    question_lower = question.lower() if question else ""
+
+    # Find numeric and categorical columns
+    numeric_cols = []
+    categorical_cols = []
+
+    for col in columns:
+        # Check if the column appears to be numeric
+        try:
+            sample_values = [r[columns.index(col)] for r in rows[:5] if r[columns.index(col)] is not None]
+            if sample_values and all(isinstance(v, (int, float)) or (isinstance(v, str) and v.replace('.', '').replace('-', '').isdigit()) for v in sample_values):
+                numeric_cols.append(col)
+            else:
+                categorical_cols.append(col)
+        except (ValueError, IndexError):
+            categorical_cols.append(col)
+
+    # Convert numeric columns
+    for col in numeric_cols:
+        df[col] = pd.to_numeric(df[col], errors='coerce')
+
+    # Limit to first 20 rows for readability
+    df = df.head(20)
+
+    # Determine chart type
+    if len(categorical_cols) >= 1 and len(numeric_cols) >= 1:
+        cat_col = categorical_cols[0]
+        num_col = numeric_cols[0]
+
+        # Choose between bar and pie based on question/data
+        if "by" in question_lower or "category" in question_lower or "breakdown" in question_lower:
+            # Bar chart for "by category" type questions
+            fig = px.bar(
+                df,
+                x=cat_col,
+                y=num_col,
+                title="",
+                color=cat_col,
+                color_discrete_sequence=px.colors.qualitative.Set2
+            )
+            fig.update_layout(
+                showlegend=False,
+                margin=dict(l=20, r=20, t=30, b=40),
+                xaxis_title="",
+                yaxis_title=num_col.replace("_", " ").title(),
+                height=300,
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)"
+            )
+            fig.update_xaxes(tickangle=-45)
+            # Format y-axis for currency if applicable
+            if any(kw in num_col.lower() for kw in ['spend', 'amount', 'total', 'revenue', 'cost']):
+                fig.update_yaxes(tickformat="$,.0f")
+
+        elif "top" in question_lower or "rank" in question_lower:
+            # Horizontal bar for "top N" questions
+            fig = px.bar(
+                df,
+                y=cat_col,
+                x=num_col,
+                orientation='h',
+                title="",
+                color=num_col,
+                color_continuous_scale="Blues"
+            )
+            fig.update_layout(
+                showlegend=False,
+                margin=dict(l=20, r=20, t=30, b=40),
+                xaxis_title=num_col.replace("_", " ").title(),
+                yaxis_title="",
+                height=300,
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)"
+            )
+            if any(kw in num_col.lower() for kw in ['spend', 'amount', 'total', 'revenue', 'cost']):
+                fig.update_xaxes(tickformat="$,.0f")
+
+        else:
+            # Default to bar chart
+            fig = px.bar(
+                df,
+                x=cat_col,
+                y=num_col,
+                title="",
+                color=cat_col,
+                color_discrete_sequence=px.colors.qualitative.Set2
+            )
+            fig.update_layout(
+                showlegend=False,
+                margin=dict(l=20, r=20, t=30, b=40),
+                height=300,
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)"
+            )
+            fig.update_xaxes(tickangle=-45)
+
+        return dcc.Graph(figure=fig, config={"displayModeBar": False})
+
+    return None
+
+
+def create_data_table_from_results(columns, rows):
+    """Create a nicely formatted data table from query results.
+
+    Returns a dbc.Table component.
+    """
+    if not columns or not rows:
+        return None
+
+    def format_cell(val, col_name):
+        if val is None:
+            return ""
+        try:
+            # Format currency-like columns
+            if any(kw in col_name.lower() for kw in ['spend', 'amount', 'total', 'revenue', 'cost', 'price']):
+                num = float(val)
+                if num >= 1_000_000:
+                    return f"${num/1_000_000:,.2f}M"
+                elif num >= 1_000:
+                    return f"${num:,.0f}"
+                return f"${num:,.2f}"
+            # Format percentage columns
+            elif 'percent' in col_name.lower() or 'rate' in col_name.lower():
+                num = float(val)
+                return f"{num:.1f}%"
+            # Format count columns
+            elif any(kw in col_name.lower() for kw in ['count', 'number', 'qty', 'quantity']):
+                num = int(float(val))
+                return f"{num:,}"
+        except (ValueError, TypeError):
+            pass
+        return str(val)
+
+    # Limit to 50 rows for display
+    display_rows = rows[:50]
+
+    return dbc.Table([
+        html.Thead(html.Tr([
+            html.Th(col.replace('_', ' ').title(), style={"whiteSpace": "nowrap", "fontSize": "0.85rem"})
+            for col in columns
+        ]), style={"backgroundColor": "#f1f5f9"}),
+        html.Tbody([
+            html.Tr([
+                html.Td(format_cell(cell, columns[i] if i < len(columns) else ""),
+                       style={"whiteSpace": "nowrap", "fontSize": "0.85rem"})
+                for i, cell in enumerate(row)
+            ])
+            for row in display_rows
+        ])
+    ], striped=True, hover=True, responsive=True, size="sm",
+       style={"marginTop": "0.5rem", "marginBottom": "0"})
+
+
 # ==================== AI ASSISTANT (MAS) CALLBACKS ====================
 
 # Sample question click handler
@@ -4619,7 +4867,31 @@ def handle_assistant_question(n_clicks, n_submit, question, chat_history, conv_s
 
         agent_badge = create_agent_badge(agent_name)
 
-        assistant_message = html.Div([
+        # Check if this is an analytics response - try to extract SQL and create visualizations
+        visualization_content = None
+        data_table_content = None
+        extracted_sql = None
+        columns = None
+        rows = None
+
+        if agent_name.lower() in ["analytics", "analytics_agent"]:
+            # Try to extract SQL from the response
+            extracted_sql = extract_sql_from_response(response_text)
+
+            if extracted_sql:
+                # Execute the SQL to get results
+                warehouse_id = Config.WAREHOUSE_ID
+                columns, rows = execute_analytics_sql(extracted_sql, warehouse_id)
+
+                if columns and rows:
+                    # Create visualization (chart)
+                    visualization_content = create_visualization_from_data(columns, rows, question)
+
+                    # Create data table
+                    data_table_content = create_data_table_from_results(columns, rows)
+
+        # Build the assistant message with optional visualizations
+        message_content = [
             html.Div([
                 html.I(className="fas fa-robot me-2", style={"color": COLOR_ACCENT}),
                 html.Strong("AI Assistant"),
@@ -4627,13 +4899,85 @@ def handle_assistant_question(n_clicks, n_submit, question, chat_history, conv_s
                 agent_badge,
             ], className="mb-2"),
             html.Div(parsed_text, style={"color": "#475569", "lineHeight": "1.6"}),
-        ], style={
-            "backgroundColor": "white",
-            "padding": "1rem",
-            "borderRadius": "8px",
-            "border": "1px solid #e2e8f0",
-            "marginBottom": "1rem"
-        })
+        ]
+
+        # Add visualization if available
+        if visualization_content or data_table_content:
+            viz_section = []
+
+            if visualization_content:
+                viz_section.append(
+                    html.Div([
+                        visualization_content
+                    ], style={
+                        "backgroundColor": "#f8fafc",
+                        "borderRadius": "8px",
+                        "padding": "1rem",
+                        "marginTop": "1rem",
+                        "border": "1px solid #e2e8f0"
+                    })
+                )
+
+            if data_table_content:
+                viz_section.append(
+                    html.Details([
+                        html.Summary([
+                            html.I(className="fas fa-table me-2"),
+                            f"View Data Table ({len(rows) if rows else 0} rows)"
+                        ], style={
+                            "cursor": "pointer",
+                            "color": "#3b82f6",
+                            "fontWeight": "600",
+                            "marginTop": "0.75rem"
+                        }),
+                        html.Div([
+                            data_table_content
+                        ], style={
+                            "maxHeight": "300px",
+                            "overflowY": "auto",
+                            "marginTop": "0.5rem"
+                        })
+                    ], className="mt-2")
+                )
+
+            if extracted_sql:
+                viz_section.append(
+                    html.Details([
+                        html.Summary([
+                            html.I(className="fas fa-code me-2"),
+                            "View SQL Query"
+                        ], style={
+                            "cursor": "pointer",
+                            "color": "#64748b",
+                            "fontWeight": "500",
+                            "marginTop": "0.5rem",
+                            "fontSize": "0.85rem"
+                        }),
+                        html.Pre(extracted_sql, style={
+                            "backgroundColor": "#1e293b",
+                            "color": "#e2e8f0",
+                            "padding": "0.75rem",
+                            "borderRadius": "6px",
+                            "fontSize": "0.75rem",
+                            "overflowX": "auto",
+                            "whiteSpace": "pre-wrap",
+                            "marginTop": "0.5rem"
+                        })
+                    ])
+                )
+
+            message_content.extend(viz_section)
+
+        assistant_message = html.Div(
+            message_content,
+            style={
+                "backgroundColor": "white",
+                "padding": "1rem",
+                "borderRadius": "8px",
+                "border": "1px solid #e2e8f0",
+                "marginBottom": "1rem"
+            }
+        )
 
         # Update chat history
         if isinstance(chat_history, list):
@@ -4641,47 +4985,9 @@ def handle_assistant_question(n_clicks, n_submit, question, chat_history, conv_s
         else:
             new_history = [chat_history, user_message, assistant_message]
 
-        # Build response content panel
+        # Response content is now integrated directly into the chat message
+        # The response_content output is kept for compatibility but not displayed
         response_content = []
-
-        # Add SQL display if present
-        if sql_query:
-            response_content.append(
-                html.Details([
-                    html.Summary([
-                        html.I(className="fas fa-code me-2"),
-                        "Generated SQL"
-                    ], style={
-                        "cursor": "pointer", "color": "#3b82f6", "fontWeight": "600", "marginBottom": "0.5rem"
-                    }),
-                    html.Pre(sql_query, style={
-                        "backgroundColor": "#1e293b",
-                        "color": "#e2e8f0",
-                        "padding": "1rem",
-                        "borderRadius": "8px",
-                        "fontSize": "0.8rem",
-                        "overflowX": "auto",
-                        "whiteSpace": "pre-wrap",
-                        "marginTop": "0.5rem"
-                    })
-                ], open=True, className="mb-3")
-            )
-
-        # Add full response text
-        response_content.append(
-            html.Div([
-                html.H6([
-                    html.I(className=f"fas {AGENT_COLORS.get(agent_name.lower(), {}).get('icon', 'fa-robot')} me-2"),
-                    f"{agent_name.title()} Response"
-                ], style={"color": AGENT_COLORS.get(agent_name.lower(), {}).get("text", COLOR_DARK)}),
-                html.Div(parsed_text, style={
-                    "backgroundColor": "#f8fafc",
-                    "padding": "1rem",
-                    "borderRadius": "8px",
-                    "lineHeight": "1.6"
-                })
-            ])
-        )
 
         return new_history, response_content, agent_badge, conv_state, ""
 
