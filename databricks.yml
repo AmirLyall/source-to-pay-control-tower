@@ -103,6 +103,7 @@ variables:
 # Include resource definitions
 include:
   - resources/*.yml
+  - resources/jobs/*.yml
 
 # Target configurations
 targets:
@@ -123,6 +124,26 @@ targets:
       lakebase_project_id: 28cbfbb1-eb39-4ea2-9c8e-80dc5bdc1174
       lakebase_branch_id: br-divine-butterfly-d2nqu7a4
       lakebase_endpoint: ep-plain-forest-d276rwbi.database.us-east-1.cloud.databricks.com
+      lakebase_endpoint_path: projects/s2p-operations-db/branches/production/endpoints/primary
+
+  # Classic-stable target (fevm-classic-stable-yjf2bi workspace)
+  classic-stable:
+    mode: development
+    workspace:
+      host: https://fevm-classic-stable-yjf2bi.cloud.databricks.com
+      profile: fe-vm-classic-stable
+    variables:
+      catalog: classic_stable_yjf2bi_catalog
+      warehouse_id: e77668d9394d2650
+      workspace_org_id: "7474652238040987"
+      # These will be set after initial deploy / manual creation
+      genie_space_id: ""
+      pipeline_id: b25b4052-b1fe-41a1-9498-7d929c3626b8
+      dashboard_id: ""
+      # Lakebase settings
+      lakebase_project_id: 52a935fe-0e24-4740-8cfd-648cfe194201
+      lakebase_branch_id: br-morning-tree-d2uh6ebp
+      lakebase_endpoint: ep-blue-forest-d2qtgst1.database.us-east-1.cloud.databricks.com
       lakebase_endpoint_path: projects/s2p-operations-db/branches/production/endpoints/primary
 
   # Production target (to be configured for target workspace)

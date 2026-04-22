@@ -31,14 +31,41 @@ print(f"Schema: {schema_name}")
 # COMMAND ----------
 
 # MAGIC %md
+# MAGIC ## Install Dependencies
+
+# COMMAND ----------
+
+# MAGIC %pip install databricks-sdk psycopg2-binary
+# MAGIC dbutils.library.restartPython()
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Re-read parameters after Python restart
+
+# COMMAND ----------
+
+project_name = dbutils.widgets.get("lakebase_project_name")
+schema_name = dbutils.widgets.get("lakebase_schema")
+print(f"Setting up Lakebase project: {project_name}")
+print(f"Schema: {schema_name}")
+
+# COMMAND ----------
+
+# MAGIC %md
 # MAGIC ## Initialize Databricks SDK
 
 # COMMAND ----------
 
 from databricks.sdk import WorkspaceClient
 import time
+import os
 
-w = WorkspaceClient()
+# On Databricks, use native authentication
+w = WorkspaceClient(
+    host=spark.conf.get("spark.databricks.workspaceUrl"),
+    token=dbutils.notebook.entry_point.getDbutils().notebook().getContext().apiToken().get()
+)
 current_user = w.current_user.me().user_name
 print(f"Current user: {current_user}")
 

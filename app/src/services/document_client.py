@@ -109,7 +109,7 @@ class DocumentClient:
 
     def get_compliance_summary(self) -> Dict[str, Any]:
         """Get overall compliance KPIs"""
-        query = """
+        query = f"""
         SELECT
             COUNT(DISTINCT supplier_id) AS suppliers_monitored,
             COUNT(*) AS total_certifications,
@@ -200,7 +200,7 @@ class DocumentClient:
         return self._parse_result(result)
 
     def get_expiring_certifications(self, days: int = 90) -> List[Dict]:
-        """Get certifications expiring within N days"""
+        """Get certifications expiring within N days (uses status field for consistency with KPIs)"""
         query = f"""
         SELECT
             supplier_id,
@@ -211,11 +211,8 @@ class DocumentClient:
             days_until_expiry,
             certifying_body
         FROM {Config.get_table('gold', 'supplier_compliance_status')}
-        WHERE status IN ('EXPIRING_SOON', 'VALID')
-            AND expiry_date IS NOT NULL
-            AND days_until_expiry <= {days}
-            AND days_until_expiry > 0
-        ORDER BY days_until_expiry ASC
+        WHERE status = 'EXPIRING_SOON'
+        ORDER BY expiry_date ASC
         LIMIT 20
         """
         result = self._execute_sql(query)
@@ -223,7 +220,7 @@ class DocumentClient:
 
     def get_compliance_gaps(self) -> List[Dict]:
         """Get all compliance gaps across suppliers"""
-        query = """
+        query = f"""
         SELECT
             supplier_id,
             supplier_name,
@@ -238,7 +235,7 @@ class DocumentClient:
 
     def get_supplier_dropdown_options(self) -> List[Dict]:
         """Get supplier options for dropdown"""
-        query = """
+        query = f"""
         SELECT DISTINCT
             supplier_id,
             supplier_name
@@ -329,10 +326,10 @@ class DocumentClient:
 
             # Step 2: Parse document with ai_parse_document
             # Use read_files to get binary content, then pass to ai_parse_document
+            # Valid options: clientId, descriptionElementTypes, imageOutputPath, pageRange, version
             parse_query = f"""
             SELECT ai_parse_document(
-                content,
-                map('mode', 'STANDARD', 'outputFormat', 'MARKDOWN')
+                content
             ) AS parsed_content
             FROM read_files('{volume_path}', format => 'binaryFile')
             """
@@ -724,7 +721,7 @@ class DocumentClient:
 
     def refresh_compliance_status(self) -> Dict[str, Any]:
         """Refresh all compliance statuses based on current date"""
-        query = """
+        query = f"""
         UPDATE {Config.get_table('gold', 'supplier_compliance_status')}
         SET
             status = CASE

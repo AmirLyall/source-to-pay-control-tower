@@ -1,0 +1,9 @@
+# S2P Supplier Analytics Dashboard Definition
+resources:
+  dashboards:
+    s2p_supplier_dashboard:
+      display_name: "S2P Supplier Risk & Performance"
+      warehouse_id: ${var.warehouse_id}
+      file_path: ../dashboards/s2p_supplier_dashboard.lvdash.json
+      embed_credentials: true
+      parent_path: /Workspace/Users/${workspace.current_user.userName}

@@ -13,7 +13,9 @@ resources:
         4. Creates compliance table with sample data
         5. Registers ML model to Unity Catalog
         6. Sets up Lakebase PostgreSQL schema and tables
-        7. Grants all permissions to app service principal
+        7. Creates Genie Space for natural language querying
+        8. Grants all permissions to app service principal
+        9. Validates entire deployment works correctly
 
       tags:
         project: s2p-control-tower
@@ -24,7 +26,7 @@ resources:
         - task_key: create_schemas
           description: "Create Unity Catalog schemas and volumes"
           notebook_task:
-            notebook_path: ../notebooks/01_create_schemas
+            notebook_path: ../../notebooks/01_create_schemas.py
             base_parameters:
               catalog: ${var.catalog}
               bronze_schema: ${var.bronze_schema}
@@ -34,6 +36,8 @@ resources:
           new_cluster:
             spark_version: 14.3.x-scala2.12
             num_workers: 0
+            node_type_id: i3.xlarge
+            data_security_mode: SINGLE_USER
             spark_conf:
               spark.master: local[*, 4]
               spark.databricks.cluster.profile: singleNode
@@ -46,15 +50,15 @@ resources:
           depends_on:
             - task_key: create_schemas
           notebook_task:
-            notebook_path: ../notebooks/02_generate_synthetic_data
+            notebook_path: ../../notebooks/02_generate_synthetic_data.py
             base_parameters:
               catalog: ${var.catalog}
               bronze_schema: ${var.bronze_schema}
           new_cluster:
             spark_version: 14.3.x-scala2.12
             num_workers: 1
-            spark_conf:
-              spark.databricks.cluster.profile: serverless
+            node_type_id: i3.xlarge
+            data_security_mode: SINGLE_USER
 
         # Task 3: Run the pipeline
         - task_key: run_pipeline
@@ -71,7 +75,7 @@ resources:
           depends_on:
             - task_key: run_pipeline
           notebook_task:
-            notebook_path: ../notebooks/04_setup_compliance
+            notebook_path: ../../notebooks/04_setup_compliance.py
             base_parameters:
               catalog: ${var.catalog}
               gold_schema: ${var.gold_schema}
@@ -79,6 +83,8 @@ resources:
           new_cluster:
             spark_version: 14.3.x-scala2.12
             num_workers: 0
+            node_type_id: i3.xlarge
+            data_security_mode: SINGLE_USER
             spark_conf:
               spark.master: local[*, 4]
               spark.databricks.cluster.profile: singleNode
@@ -91,7 +97,7 @@ resources:
           depends_on:
             - task_key: create_schemas
           notebook_task:
-            notebook_path: ../notebooks/03_register_ml_model
+            notebook_path: ../../notebooks/03_register_ml_model.py
             base_parameters:
               catalog: ${var.catalog}
               operational_schema: ${var.operational_schema}
@@ -99,6 +105,8 @@ resources:
           new_cluster:
             spark_version: 14.3.x-scala2.12
             num_workers: 0
+            node_type_id: i3.xlarge
+            data_security_mode: SINGLE_USER
             spark_conf:
               spark.master: local[*, 4]
               spark.databricks.cluster.profile: singleNode
@@ -111,20 +119,45 @@ resources:
           depends_on:
             - task_key: create_schemas
           notebook_task:
-            notebook_path: ../notebooks/05_setup_lakebase
+            notebook_path: ../../notebooks/05_setup_lakebase.py
             base_parameters:
               lakebase_project_name: ${var.lakebase_project_name}
               lakebase_schema: ${var.lakebase_schema}
           new_cluster:
             spark_version: 14.3.x-scala2.12
             num_workers: 0
+            node_type_id: i3.xlarge
+            data_security_mode: SINGLE_USER
             spark_conf:
               spark.master: local[*, 4]
               spark.databricks.cluster.profile: singleNode
             custom_tags:
               ResourceClass: SingleNode
 
-        # Task 7: Setup permissions (runs after all resources are created)
+        # Task 7: Setup Genie Space (runs after pipeline completes)
+        - task_key: setup_genie_space
+          description: "Create Genie Space for natural language querying"
+          depends_on:
+            - task_key: run_pipeline
+          notebook_task:
+            notebook_path: ../../notebooks/06_setup_genie_space.py
+            base_parameters:
+              catalog: ${var.catalog}
+              gold_schema: ${var.gold_schema}
+              warehouse_id: ${var.warehouse_id}
+              genie_space_name: "S2P Control Tower Analytics"
+          new_cluster:
+            spark_version: 14.3.x-scala2.12
+            num_workers: 0
+            node_type_id: i3.xlarge
+            data_security_mode: SINGLE_USER
+            spark_conf:
+              spark.master: local[*, 4]
+              spark.databricks.cluster.profile: singleNode
+            custom_tags:
+              ResourceClass: SingleNode
+
+        # Task 8: Setup permissions (runs after all resources are created)
         - task_key: setup_permissions
           description: "Grant all required permissions to app service principal"
           depends_on:
@@ -132,8 +165,9 @@ resources:
             - task_key: setup_compliance
             - task_key: register_model
             - task_key: setup_lakebase
+            - task_key: setup_genie_space
           notebook_task:
-            notebook_path: ../notebooks/07_setup_permissions
+            notebook_path: ../../notebooks/07_setup_permissions.py
             base_parameters:
               app_name: ${var.app_name}
               catalog: ${var.catalog}
@@ -148,19 +182,39 @@ resources:
           new_cluster:
             spark_version: 14.3.x-scala2.12
             num_workers: 0
+            node_type_id: i3.xlarge
+            data_security_mode: SINGLE_USER
             spark_conf:
               spark.master: local[*, 4]
               spark.databricks.cluster.profile: singleNode
             custom_tags:
               ResourceClass: SingleNode
 
-      schedule:
-        # No schedule - run manually for initialization
-        pause_status: PAUSED
+        # Task 9: Validate deployment (final validation of all components)
+        - task_key: validate_deployment
+          description: "Validate all components are deployed and working correctly"
+          depends_on:
+            - task_key: setup_permissions
+          notebook_task:
+            notebook_path: ../../notebooks/08_validate_deployment.py
+            base_parameters:
+              catalog: ${var.catalog}
+              gold_schema: ${var.gold_schema}
+              bronze_schema: ${var.bronze_schema}
+              warehouse_id: ${var.warehouse_id}
+              app_name: ${var.app_name}
+              dashboard_id: ${var.dashboard_id}
+              lakebase_endpoint: ${var.lakebase_endpoint}
+              lakebase_endpoint_path: ${var.lakebase_endpoint_path}
+          new_cluster:
+            spark_version: 14.3.x-scala2.12
+            num_workers: 0
+            node_type_id: i3.xlarge
+            data_security_mode: SINGLE_USER
+            spark_conf:
+              spark.master: local[*, 4]
+              spark.databricks.cluster.profile: singleNode
+            custom_tags:
+              ResourceClass: SingleNode
 
-      # Email notifications (optional)
-      # email_notifications:
-      #   on_success:
-      #     - your-email@company.com
-      #   on_failure:
-      #     - your-email@company.com
+      # No schedule - run manually for initialization

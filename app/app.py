@@ -4,7 +4,7 @@ Source-to-Pay analytics and operational management
 """
 import os
 import dash
-from dash import html, dcc, Input, Output, State, callback, MATCH, ALL
+from dash import html, dcc, Input, Output, State, callback, MATCH, ALL, no_update, dash_table
 import dash_bootstrap_components as dbc
 import dash_cytoscape as cyto
 from dash.exceptions import PreventUpdate
@@ -256,6 +256,27 @@ app.layout = html.Div([
     dcc.Store(id="selected-exception-store"),   # Matching page selected exception
     dcc.Store(id="selected-escalation-store"),  # Matching page selected escalation
     dcc.Store(id="current-page-store"),        # Track current page to prevent race conditions
+    dcc.Store(id="risk-results-store"),  # Persist risk scores across navigation (memory storage)
+    dcc.Store(id="ai-explanation-store"),  # Persist AI explanation across navigation (memory storage)
+    dcc.Store(id="pending-scenario-change"),  # Store pending changes when confirmation needed
+    dcc.Store(id="previous-scenario-values"),  # Store previous values for restore on cancel
+    dcc.Download(id="download-ai-report"),  # Download component for AI risk report
+
+    # Confirmation Modal for scenario changes after AI summary
+    dbc.Modal([
+        dbc.ModalHeader(dbc.ModalTitle([
+            html.I(className="fas fa-exclamation-triangle me-2 text-warning"),
+            "Confirm Scenario Change"
+        ]), close_button=True),
+        dbc.ModalBody([
+            html.P("Modifying the custom scenario will invalidate the existing AI summary results and they will need to be recalculated."),
+            html.P("Do you want to proceed?", className="fw-bold"),
+        ]),
+        dbc.ModalFooter([
+            dbc.Button("Cancel", id="scenario-change-cancel", color="secondary", outline=True, className="me-2"),
+            dbc.Button("Proceed", id="scenario-change-confirm", color="primary"),
+        ]),
+    ], id="scenario-change-modal", is_open=False, centered=True),
 ], style=APP_STYLE)
 
 
@@ -549,7 +570,7 @@ def create_risk_scoring_page():
                         html.I(className="fas fa-building me-2"),
                         html.Span("Existing Supplier", style={"fontWeight": "600"}),
                         html.Span([
-                            resource_link("{CATALOG_NAME}.{GOLD_SCHEMA}.gold_supplier_risk_factors", "Risk Data", "fa-table"),
+                            resource_link(f"{CATALOG_NAME}.{GOLD_SCHEMA}.gold_supplier_risk_factors", "Risk Data", "fa-table"),
                         ], className="ms-auto"),
                     ], style={"backgroundColor": "#e0f2fe", "display": "flex", "alignItems": "center"}),
                     dbc.CardBody([
@@ -629,14 +650,19 @@ def create_risk_scoring_page():
             ], md=6),
         ], className="mb-3"),
 
-        # Compare Button
+        # Compare and Reset Buttons
         dbc.Row([
             dbc.Col([
                 dbc.Button([html.I(className="fas fa-balance-scale me-2"), "Compare Risk Scores"],
                            id="score-supplier-btn", color="primary", size="lg", className="w-100",
                            style={"backgroundColor": COLOR_DARK, "borderColor": COLOR_DARK}),
-            ], md={"size": 6, "offset": 3}),
-        ], className="mb-4"),
+            ], md=5),
+            dbc.Col([
+                dbc.Button([html.I(className="fas fa-undo me-2"), "Reset"],
+                           id="reset-risk-btn", color="secondary", size="lg", className="w-100",
+                           outline=True),
+            ], md=2),
+        ], className="mb-4 justify-content-center"),
 
         # Results Panel - Side by Side (with loading indicator for cold start)
         dbc.Row([
@@ -669,6 +695,31 @@ def create_risk_scoring_page():
             ], width=12),
         ]),
 
+        # AI Explain Button
+        dbc.Row([
+            dbc.Col([
+                dbc.Button([html.I(className="fas fa-robot me-2"), "Explain Risk with AI"],
+                           id="explain-risk-btn", color="secondary", size="md", className="w-100",
+                           style={"backgroundColor": "#8b5cf6", "borderColor": "#8b5cf6"}),
+            ], md={"size": 4, "offset": 4}),
+        ], className="mt-3"),
+
+        # AI Explanation Output (with loading indicator below button)
+        dbc.Row([
+            dbc.Col([
+                dcc.Loading(
+                    id="ai-explain-loading",
+                    type="default",
+                    color="#8b5cf6",
+                    parent_className="loading-wrapper",
+                    parent_style={"minHeight": "50px"},
+                    children=[
+                        html.Div(id="ai-explanation-output", className="mt-4")
+                    ]
+                )
+            ], width=12),
+        ], className="mt-2"),
+
         # Model Info
         dbc.Row([
             dbc.Col([
@@ -692,6 +743,9 @@ def create_risk_scoring_page():
                 ], className="shadow-sm", style={"border": "1px solid #e2e8f0"})
             ], width=12),
         ], className="mt-4"),
+
+        # Hidden interval to trigger restore after page load
+        dcc.Interval(id="risk-restore-trigger", interval=100, n_intervals=0, max_intervals=1),
     ])
 
 
@@ -878,6 +932,9 @@ def create_approvals_page():
 def create_matching_page():
     """Invoice matching exceptions page with filters and resolution workflow"""
     return html.Div([
+        # Store for exception row data (used for detail panel)
+        dcc.Store(id="exceptions-data-store", data={}),
+
         html.H2("Invoice Matching & Exceptions", className="mb-2",
                 style={"fontWeight": "600", "color": COLOR_DARK}),
         html.P("3-way match analysis: PO ↔ Goods Receipt ↔ Invoice",
@@ -911,18 +968,13 @@ def create_matching_page():
                             id="match-filter-supplier",
                             placeholder="All Suppliers",
                         )
-                    ], md=3),
-                    dbc.Col([
-                        dbc.Label("Business Unit", className="small fw-bold"),
-                        dcc.Dropdown(
-                            id="match-filter-bu",
-                            placeholder="All Business Units",
-                        )
-                    ], md=3),
+                    ], md=4),
                     dbc.Col([
                         dbc.Label("Min Variance ($)", className="small fw-bold"),
                         dbc.Input(id="match-filter-variance", type="number", placeholder="0", value=0, size="sm")
-                    ], md=3),
+                    ], md=2),
+                    # Hidden placeholder for removed business unit filter
+                    dcc.Store(id="match-filter-bu", data=None),
                 ], className="align-items-end"),
             ])
         ], className="shadow-sm mb-3", style={"border": "1px solid #e2e8f0"}),
@@ -936,7 +988,7 @@ def create_matching_page():
                         html.Span("Exceptions", style={"fontWeight": "600"}),
                         dbc.Badge(id="exception-count-badge", color="danger", className="ms-2"),
                         html.Span([
-                            resource_link("{CATALOG_NAME}.{GOLD_SCHEMA}.gold_three_way_match", "UC Table", "fa-table"),
+                            resource_link(f"{CATALOG_NAME}.{GOLD_SCHEMA}.gold_three_way_match", "UC Table", "fa-table"),
                         ], className="ms-auto"),
                     ], style={"display": "flex", "alignItems": "center"}),
                     dbc.CardBody(id="exceptions-table", style={"maxHeight": "250px", "overflowY": "auto"})
@@ -1065,7 +1117,7 @@ def create_compliance_page():
                                 "Compliance Status"
                             ], style={"fontWeight": "600"}),
                             html.Span([
-                                resource_link("{CATALOG_NAME}.{GOLD_SCHEMA}.supplier_compliance_status", "UC Table", "fa-table"),
+                                resource_link(f"{CATALOG_NAME}.{GOLD_SCHEMA}.supplier_compliance_status", "UC Table", "fa-table"),
                             ], className="ms-3"),
                             dbc.ButtonGroup([
                                 dbc.Button([html.I(className="fas fa-sync me-1"), "Refresh"],
@@ -1141,7 +1193,7 @@ def create_compliance_page():
                         html.I(className="fas fa-exclamation-triangle me-2", style={"color": COLOR_WARNING}),
                         html.Span("Expiring Soon", style={"fontWeight": "600"}),
                         html.Span([
-                            resource_link("{CATALOG_NAME}.{GOLD_SCHEMA}.supplier_compliance_status", "", "fa-external-link-alt"),
+                            resource_link(f"{CATALOG_NAME}.{GOLD_SCHEMA}.supplier_compliance_status", "", "fa-external-link-alt"),
                         ], className="ms-auto"),
                     ], style={"backgroundColor": "#fff3cd", "display": "flex", "alignItems": "center"}),
                     dbc.CardBody(id="expiring-alerts", style={"maxHeight": "150px", "overflowY": "auto"})
@@ -1251,7 +1303,7 @@ def create_compliance_page():
                 html.Span("Compliance Gaps & Findings", style={"fontWeight": "600"}),
                 dbc.Badge(id="gaps-count-badge", color="danger", className="ms-2"),
                 html.Span([
-                    resource_link("{CATALOG_NAME}.{GOLD_SCHEMA}.supplier_compliance_status", "UC Table", "fa-table"),
+                    resource_link(f"{CATALOG_NAME}.{GOLD_SCHEMA}.supplier_compliance_status", "UC Table", "fa-table"),
                 ], className="ms-auto"),
             ], style={"display": "flex", "alignItems": "center"}),
             dbc.CardBody([
@@ -2003,7 +2055,6 @@ def handle_approval_action(approve_clicks, reject_clicks, current_refresh_clicks
 @callback(
     Output("matching-kpis", "children"),
     Output("match-filter-supplier", "options"),
-    Output("match-filter-bu", "options"),
     Input("url", "pathname")
 )
 def load_matching_page_data(pathname):
@@ -2016,7 +2067,7 @@ def load_matching_page_data(pathname):
         w = WorkspaceClient()
 
         # Query KPIs
-        kpi_query = """
+        kpi_query = f"""
         SELECT
             three_way_status,
             COUNT(*) as count,
@@ -2030,21 +2081,12 @@ def load_matching_page_data(pathname):
         )
 
         # Query suppliers
-        supplier_query = """
+        supplier_query = f"""
         SELECT DISTINCT supplier_name FROM {CATALOG_NAME}.{GOLD_SCHEMA}.gold_three_way_match
         WHERE three_way_status != 'Full Match' ORDER BY supplier_name
         """
         supplier_result = w.statement_execution.execute_statement(
             warehouse_id=Config.WAREHOUSE_ID, statement=supplier_query, wait_timeout="30s"
-        )
-
-        # Query business units
-        bu_query = """
-        SELECT DISTINCT business_unit FROM {CATALOG_NAME}.{GOLD_SCHEMA}.gold_three_way_match
-        WHERE three_way_status != 'Full Match' ORDER BY business_unit
-        """
-        bu_result = w.statement_execution.execute_statement(
-            warehouse_id=Config.WAREHOUSE_ID, statement=bu_query, wait_timeout="30s"
         )
 
         # Build KPI cards
@@ -2089,30 +2131,24 @@ def load_matching_page_data(pathname):
         if supplier_result.result and supplier_result.result.data_array:
             supplier_options = [{"label": row[0], "value": row[0]} for row in supplier_result.result.data_array]
 
-        # Build BU options
-        bu_options = []
-        if bu_result.result and bu_result.result.data_array:
-            bu_options = [{"label": row[0], "value": row[0]} for row in bu_result.result.data_array]
-
-        return kpi_cards, supplier_options, bu_options
+        return kpi_cards, supplier_options
 
     except Exception as e:
         error_card = dbc.Alert(f"Error loading data: {str(e)}", color="danger")
-        return error_card, [], []
+        return error_card, []
 
 
 @callback(
-    Output("exceptions-table", "children", allow_duplicate=True),
-    Output("exception-count-badge", "children", allow_duplicate=True),
+    Output("exceptions-table", "children"),
+    Output("exception-count-badge", "children"),
+    Output("exceptions-data-store", "data"),
     Input("url", "pathname"),
     Input("match-filter-type", "value"),
     Input("match-filter-supplier", "value"),
-    Input("match-filter-bu", "value"),
     Input("match-filter-variance", "value"),
-    prevent_initial_call='initial_duplicate'
 )
-def update_exceptions_table(pathname, filter_type, filter_supplier, filter_bu, min_variance):
-    """Load filtered exceptions from Unity Catalog, excluding items already in Lakebase workflow"""
+def update_exceptions_table(pathname, filter_type, filter_supplier, min_variance):
+    """Load filtered exceptions from Unity Catalog with sortable DataTable"""
     if pathname != "/matching":
         raise PreventUpdate
 
@@ -2129,21 +2165,19 @@ def update_exceptions_table(pathname, filter_type, filter_supplier, filter_bu, m
         except Exception:
             excluded_pos = set()
 
-        # Build query with filters
+        # Build query with filters (removed business_unit filter)
         where_clauses = ["three_way_status != 'Full Match'"]
         if filter_type and filter_type != "ALL":
             where_clauses.append(f"three_way_status = '{filter_type}'")
         if filter_supplier:
             where_clauses.append(f"supplier_name = '{filter_supplier}'")
-        if filter_bu:
-            where_clauses.append(f"business_unit = '{filter_bu}'")
         if min_variance and min_variance > 0:
             where_clauses.append(f"ABS(price_variance) >= {min_variance}")
 
         query = f"""
         SELECT
             po_id, invoice_id, supplier_name, three_way_status, match_status,
-            po_amount, invoice_amount, price_variance, business_unit,
+            po_amount, invoice_amount, price_variance,
             po_date, receipt_date, invoice_date, fulfillment_rate
         FROM {CATALOG_NAME}.{GOLD_SCHEMA}.gold_three_way_match
         WHERE {' AND '.join(where_clauses)}
@@ -2156,11 +2190,12 @@ def update_exceptions_table(pathname, filter_type, filter_supplier, filter_bu, m
         )
 
         if not result.result or not result.result.data_array:
-            return dbc.Alert("No exceptions found matching filters.", color="info"), "0"
+            return dbc.Alert("No exceptions found matching filters.", color="info"), "0", []
 
         columns = [col.name for col in result.manifest.schema.columns]
-        rows = []
-        count = 0
+        table_data = []
+        full_data = {}  # Store full row data for detail view
+
         for row_data in result.result.data_array:
             row = dict(zip(columns, row_data))
             po_id = row.get('po_id', '')
@@ -2170,49 +2205,92 @@ def update_exceptions_table(pathname, filter_type, filter_supplier, filter_bu, m
                 continue
 
             variance = float(row.get('price_variance') or 0)
-            status = row.get('three_way_status', '')
 
-            status_colors = {
-                "Price Variance": "danger",
-                "Quantity Variance": "warning",
-                "Missing GR": "primary",
-                "Missing Invoice": "info"
-            }
+            # Store full data for detail panel
+            full_data[po_id] = row
 
-            rows.append(html.Tr([
-                html.Td(po_id[:12], className="small"),
-                html.Td(row.get('invoice_id', '')[:12] if row.get('invoice_id') else "—", className="small"),
-                html.Td(row.get('supplier_name', '')[:20], className="small"),
-                html.Td(dbc.Badge(status, color=status_colors.get(status, "secondary"), className="small")),
-                html.Td(f"${abs(variance):,.0f}" if variance else "—",
-                        className=f"small {'text-danger fw-bold' if abs(variance) > 5000 else ''}"),
-            ], id={"type": "exception-row", "index": po_id},
-               style={"cursor": "pointer"},
-               className="exception-row"))
-            count += 1
+            # Add formatted row for DataTable
+            table_data.append({
+                "po_id": po_id,
+                "invoice_id": row.get('invoice_id', '') or "—",
+                "supplier_name": row.get('supplier_name', ''),
+                "type": row.get('three_way_status', ''),
+                "variance": abs(variance),
+                "variance_display": f"${abs(variance):,.0f}" if variance else "—",
+            })
 
-            if count >= 100:
+            if len(table_data) >= 100:
                 break
 
-        return html.Div([
-            dbc.Table([
-                html.Thead(html.Tr([
-                    html.Th("PO", className="small"),
-                    html.Th("Invoice", className="small"),
-                    html.Th("Supplier", className="small"),
-                    html.Th("Type", className="small"),
-                    html.Th("Variance", className="small"),
-                ])),
-                html.Tbody(rows)
-            ], striped=True, hover=True, size="sm", className="mb-0")
-        ]), str(count)
+        # Create sortable DataTable
+        data_table = dash_table.DataTable(
+            id="exceptions-datatable",
+            columns=[
+                {"name": "PO ID", "id": "po_id", "type": "text"},
+                {"name": "Invoice", "id": "invoice_id", "type": "text"},
+                {"name": "Supplier", "id": "supplier_name", "type": "text"},
+                {"name": "Type", "id": "type", "type": "text"},
+                {"name": "Variance", "id": "variance", "type": "numeric", "format": {"specifier": "$,.0f"}},
+            ],
+            data=table_data,
+            sort_action="native",
+            sort_mode="single",
+            row_selectable="single",
+            selected_rows=[],
+            page_size=15,
+            style_table={"overflowX": "auto"},
+            style_cell={
+                "fontSize": "12px",
+                "padding": "8px",
+                "textAlign": "left",
+                "whiteSpace": "nowrap",
+                "overflow": "hidden",
+                "textOverflow": "ellipsis",
+                "maxWidth": "150px",
+            },
+            style_header={
+                "backgroundColor": COLOR_LIGHT,
+                "fontWeight": "600",
+                "fontSize": "11px",
+                "textTransform": "uppercase",
+            },
+            style_data_conditional=[
+                {
+                    "if": {"filter_query": "{type} = 'Price Variance'"},
+                    "backgroundColor": "#fee2e2",
+                },
+                {
+                    "if": {"filter_query": "{type} = 'Quantity Variance'"},
+                    "backgroundColor": "#fef3c7",
+                },
+                {
+                    "if": {"filter_query": "{type} = 'Missing GR'"},
+                    "backgroundColor": "#dbeafe",
+                },
+                {
+                    "if": {"filter_query": "{type} = 'Missing Invoice'"},
+                    "backgroundColor": "#e0e7ff",
+                },
+                {
+                    "if": {"filter_query": "{variance} > 5000"},
+                    "fontWeight": "bold",
+                },
+                {
+                    "if": {"state": "selected"},
+                    "backgroundColor": "#c7d2fe",
+                    "border": "1px solid #6366f1",
+                },
+            ],
+        )
+
+        return data_table, str(len(table_data)), full_data
 
     except Exception as e:
-        return dbc.Alert(f"Error: {str(e)}", color="danger"), "!"
+        return dbc.Alert(f"Error: {str(e)}", color="danger"), "!", {}
 
 
 def refresh_main_exceptions_table():
-    """Refresh main exceptions list, excluding items already in Lakebase workflow"""
+    """Refresh main exceptions list as DataTable, excluding items already in Lakebase workflow"""
     try:
         from databricks.sdk import WorkspaceClient
         w = WorkspaceClient()
@@ -2226,11 +2304,11 @@ def refresh_main_exceptions_table():
         except Exception:
             excluded_pos = set()
 
-        # Query Unity Catalog, filtering out items in Lakebase
-        query = """
+        # Query Unity Catalog, filtering out items in Lakebase (removed business_unit)
+        query = f"""
         SELECT
             po_id, invoice_id, supplier_name, three_way_status, match_status,
-            po_amount, invoice_amount, price_variance, business_unit,
+            po_amount, invoice_amount, price_variance,
             po_date, receipt_date, invoice_date, fulfillment_rate
         FROM {CATALOG_NAME}.{GOLD_SCHEMA}.gold_three_way_match
         WHERE three_way_status != 'Full Match'
@@ -2246,8 +2324,8 @@ def refresh_main_exceptions_table():
             return dbc.Alert("No exceptions found.", color="info"), "0"
 
         columns = [col.name for col in result.manifest.schema.columns]
-        rows = []
-        count = 0
+        table_data = []
+
         for row_data in result.result.data_array:
             row = dict(zip(columns, row_data))
             po_id = row.get('po_id', '')
@@ -2257,42 +2335,61 @@ def refresh_main_exceptions_table():
                 continue
 
             variance = float(row.get('price_variance') or 0)
-            status = row.get('three_way_status', '')
 
-            status_colors = {
-                "Price Variance": "danger",
-                "Quantity Variance": "warning",
-                "Missing GR": "primary",
-                "Missing Invoice": "info"
-            }
+            table_data.append({
+                "po_id": po_id,
+                "invoice_id": row.get('invoice_id', '') or "—",
+                "supplier_name": row.get('supplier_name', ''),
+                "type": row.get('three_way_status', ''),
+                "variance": abs(variance),
+            })
 
-            rows.append(html.Tr([
-                html.Td(po_id[:12], className="small"),
-                html.Td(row.get('invoice_id', '')[:12] if row.get('invoice_id') else "—", className="small"),
-                html.Td(row.get('supplier_name', '')[:20], className="small"),
-                html.Td(dbc.Badge(status, color=status_colors.get(status, "secondary"), className="small")),
-                html.Td(f"${abs(variance):,.0f}" if variance else "—",
-                        className=f"small {'text-danger fw-bold' if abs(variance) > 5000 else ''}"),
-            ], id={"type": "exception-row", "index": po_id},
-               style={"cursor": "pointer"},
-               className="exception-row"))
-            count += 1
-
-            if count >= 100:
+            if len(table_data) >= 100:
                 break
 
-        return html.Div([
-            dbc.Table([
-                html.Thead(html.Tr([
-                    html.Th("PO", className="small"),
-                    html.Th("Invoice", className="small"),
-                    html.Th("Supplier", className="small"),
-                    html.Th("Type", className="small"),
-                    html.Th("Variance", className="small"),
-                ])),
-                html.Tbody(rows)
-            ], striped=True, hover=True, size="sm", className="mb-0")
-        ]), str(count)
+        # Return sortable DataTable
+        data_table = dash_table.DataTable(
+            id="exceptions-datatable",
+            columns=[
+                {"name": "PO ID", "id": "po_id", "type": "text"},
+                {"name": "Invoice", "id": "invoice_id", "type": "text"},
+                {"name": "Supplier", "id": "supplier_name", "type": "text"},
+                {"name": "Type", "id": "type", "type": "text"},
+                {"name": "Variance", "id": "variance", "type": "numeric", "format": {"specifier": "$,.0f"}},
+            ],
+            data=table_data,
+            sort_action="native",
+            sort_mode="single",
+            row_selectable="single",
+            selected_rows=[],
+            page_size=15,
+            style_table={"overflowX": "auto"},
+            style_cell={
+                "fontSize": "12px",
+                "padding": "8px",
+                "textAlign": "left",
+                "whiteSpace": "nowrap",
+                "overflow": "hidden",
+                "textOverflow": "ellipsis",
+                "maxWidth": "150px",
+            },
+            style_header={
+                "backgroundColor": COLOR_LIGHT,
+                "fontWeight": "600",
+                "fontSize": "11px",
+                "textTransform": "uppercase",
+            },
+            style_data_conditional=[
+                {"if": {"filter_query": "{type} = 'Price Variance'"}, "backgroundColor": "#fee2e2"},
+                {"if": {"filter_query": "{type} = 'Quantity Variance'"}, "backgroundColor": "#fef3c7"},
+                {"if": {"filter_query": "{type} = 'Missing GR'"}, "backgroundColor": "#dbeafe"},
+                {"if": {"filter_query": "{type} = 'Missing Invoice'"}, "backgroundColor": "#e0e7ff"},
+                {"if": {"filter_query": "{variance} > 5000"}, "fontWeight": "bold"},
+                {"if": {"state": "selected"}, "backgroundColor": "#c7d2fe", "border": "1px solid #6366f1"},
+            ],
+        )
+
+        return data_table, str(len(table_data))
 
     except Exception as e:
         return dbc.Alert(f"Error: {str(e)}", color="danger"), "!"
@@ -2300,41 +2397,47 @@ def refresh_main_exceptions_table():
 
 @callback(
     Output("exception-details", "children"),
-    Input({"type": "exception-row", "index": ALL}, "n_clicks"),
+    Input("exceptions-datatable", "selected_rows"),
+    State("exceptions-datatable", "data"),
+    State("exceptions-data-store", "data"),
     prevent_initial_call=True
 )
-def show_exception_details(n_clicks):
-    """Show details when a row is clicked"""
-    ctx = dash.callback_context
-    if not ctx.triggered or not any(n_clicks):
-        raise PreventUpdate
-
-    triggered_id = ctx.triggered[0]['prop_id']
-    if '.n_clicks' not in triggered_id:
+def show_exception_details(selected_rows, table_data, full_data):
+    """Show details when a DataTable row is selected"""
+    if not selected_rows or len(selected_rows) == 0:
         raise PreventUpdate
 
     try:
-        id_dict = json.loads(triggered_id.replace('.n_clicks', ''))
-        po_id = id_dict.get('index')
+        # Get the selected row data
+        selected_idx = selected_rows[0]
+        if selected_idx >= len(table_data):
+            raise PreventUpdate
+
+        po_id = table_data[selected_idx].get("po_id")
         if not po_id:
             raise PreventUpdate
 
-        from databricks.sdk import WorkspaceClient
-        w = WorkspaceClient()
+        # Try to get full data from store first
+        row = full_data.get(po_id) if full_data else None
 
-        query = f"""
-        SELECT * FROM {CATALOG_NAME}.{GOLD_SCHEMA}.gold_three_way_match
-        WHERE po_id = '{po_id}'
-        """
-        result = w.statement_execution.execute_statement(
-            warehouse_id=Config.WAREHOUSE_ID, statement=query, wait_timeout="30s"
-        )
+        # If not in store, query from Unity Catalog
+        if not row:
+            from databricks.sdk import WorkspaceClient
+            w = WorkspaceClient()
 
-        if not result.result or not result.result.data_array:
-            return html.P("Details not found", className="text-muted")
+            query = f"""
+            SELECT * FROM {CATALOG_NAME}.{GOLD_SCHEMA}.gold_three_way_match
+            WHERE po_id = '{po_id}'
+            """
+            result = w.statement_execution.execute_statement(
+                warehouse_id=Config.WAREHOUSE_ID, statement=query, wait_timeout="30s"
+            )
 
-        columns = [col.name for col in result.manifest.schema.columns]
-        row = dict(zip(columns, result.result.data_array[0]))
+            if not result.result or not result.result.data_array:
+                return html.P("Details not found", className="text-muted")
+
+            columns = [col.name for col in result.manifest.schema.columns]
+            row = dict(zip(columns, result.result.data_array[0]))
 
         variance = float(row.get('price_variance') or 0)
         status = row.get('three_way_status', '')
@@ -2385,12 +2488,6 @@ def show_exception_details(n_clicks):
                 html.Span(f" ${abs(variance):,.2f}", className=f"fw-bold {'text-danger' if variance != 0 else 'text-success'}"),
                 html.Span(f" ({'+' if variance > 0 else ''}{variance/float(row.get('po_amount') or 1)*100:.1f}%)" if row.get('po_amount') else "",
                          className="small text-muted"),
-            ], className="mb-3"),
-
-            # Business Unit
-            html.Div([
-                html.Small("Business Unit: ", className="text-muted"),
-                html.Span(row.get('business_unit', 'N/A'), className="fw-bold"),
             ], className="mb-3"),
 
             # Resolution Actions - pass full exception data for proper storage
@@ -3861,6 +3958,25 @@ def handle_genie_question(n_clicks, n_submit, question, chat_history, conv_state
         w = WorkspaceClient()
         space_id = os.getenv("GENIE_SPACE_ID", GENIE_SPACE_ID)
 
+        # Check if Genie Space is configured
+        if not space_id or space_id.strip() == "":
+            error_message = html.Div([
+                html.Div([
+                    html.I(className="fas fa-exclamation-triangle me-2", style={"color": "#f59e0b"}),
+                    html.Strong("Genie Space Not Configured"),
+                ], className="mb-2"),
+                html.P([
+                    "The Genie Space has not been configured for this app. ",
+                    "Please create a Genie Space in the Databricks UI and update the GENIE_SPACE_ID in app.yaml."
+                ], className="mb-0"),
+            ], style={
+                "backgroundColor": "#fef3c7",
+                "padding": "1rem",
+                "borderRadius": "8px",
+                "border": "1px solid #fcd34d",
+            })
+            return error_message, no_update, no_update, "Configuration Required", conv_state, ""
+
         # Add user message to chat
         user_message = html.Div([
             html.Div([
@@ -4070,7 +4186,7 @@ def load_supplier_data(pathname):
         w = WorkspaceClient()
 
         # Query supplier data with all metrics needed for risk scoring
-        query = """
+        query = f"""
         SELECT
             r.supplier_id,
             r.supplier_name,
@@ -4116,6 +4232,152 @@ def load_supplier_data(pathname):
     except Exception as e:
         print(f"Error loading suppliers: {e}")
         return [], {}
+
+
+@callback(
+    Output("risk-results", "children", allow_duplicate=True),
+    Output("ai-explanation-output", "children", allow_duplicate=True),
+    Input("risk-restore-trigger", "n_intervals"),
+    State("risk-results-store", "data"),
+    State("ai-explanation-store", "data"),
+    prevent_initial_call=True
+)
+def restore_risk_results_from_store(n_intervals, risk_store, ai_store):
+    """Restore risk results and AI explanation from store when page loads"""
+    if n_intervals == 0:
+        raise PreventUpdate
+
+    tier_colors = {"Low": COLOR_SUCCESS, "Medium": COLOR_WARNING, "High": COLOR_DANGER}
+
+    def score_single_from_store(name, metrics, border_color):
+        """Recreate score card from stored metrics - calls model again for fresh score"""
+        try:
+            from databricks.sdk import WorkspaceClient
+            w = WorkspaceClient()
+
+            response = w.serving_endpoints.query(
+                name=MODEL_ENDPOINT,
+                dataframe_records=[{
+                    "supplier_id": metrics.get("supplier_id", "CUSTOM"),
+                    "on_time_delivery_pct": float(metrics["otd"]),
+                    "quality_score": float(metrics["quality"]),
+                    "invoice_accuracy_pct": float(metrics["invoice_acc"]),
+                    "payment_terms_days": int(metrics["payment_terms"]),
+                    "contract_compliance_pct": float(metrics["compliance"])
+                }]
+            )
+
+            pred = response.predictions[0] if response.predictions else {}
+            risk_score = pred.get("risk_score", 0)
+            risk_tier = pred.get("risk_tier", "Unknown")
+            risk_factors = pred.get("risk_factors", [])
+            confidence = pred.get("confidence", 0)
+            tier_color = tier_colors.get(risk_tier, "#6b7280")
+
+            return dbc.Card([
+                dbc.CardHeader(name, style={"fontWeight": "600", "backgroundColor": border_color, "color": "white"}),
+                dbc.CardBody([
+                    html.Div([
+                        html.H1(f"{risk_score:.0f}", className="mb-0",
+                                style={"fontSize": "3.5rem", "fontWeight": "700", "color": tier_color}),
+                        dbc.Badge(risk_tier, className="mt-2 px-3 py-2",
+                                  style={"fontSize": "1rem", "backgroundColor": tier_color}),
+                    ], className="text-center mb-3"),
+                    html.Div([
+                        html.Small("Confidence: ", className="text-muted"),
+                        html.Span(f"{confidence:.0%}", className="fw-bold"),
+                    ], className="text-center mb-3"),
+                    dbc.Table([
+                        html.Tbody([
+                            html.Tr([html.Td("On-Time Delivery", className="small"),
+                                     html.Td(f"{metrics['otd']}%", className="fw-bold text-end small")]),
+                            html.Tr([html.Td("Quality Score", className="small"),
+                                     html.Td(f"{metrics['quality']}", className="fw-bold text-end small")]),
+                            html.Tr([html.Td("Invoice Accuracy", className="small"),
+                                     html.Td(f"{metrics['invoice_acc']}%", className="fw-bold text-end small")]),
+                            html.Tr([html.Td("Payment Terms", className="small"),
+                                     html.Td(f"{metrics['payment_terms']} days", className="fw-bold text-end small")]),
+                            html.Tr([html.Td("Contract Compliance", className="small"),
+                                     html.Td(f"{metrics['compliance']}%", className="fw-bold text-end small")]),
+                        ])
+                    ], bordered=True, size="sm", className="mb-3"),
+                    html.Small("Risk Factors:", className="text-muted d-block mb-2"),
+                    html.Div([
+                        dbc.Badge(f, color="secondary", className="me-1 mb-1", style={"fontSize": "0.7rem"})
+                        for f in risk_factors[:3]
+                    ] if risk_factors else [html.Small("None identified", className="text-muted")]),
+                ])
+            ], className="h-100", style={"border": f"2px solid {border_color}"})
+
+        except Exception as e:
+            return dbc.Card([
+                dbc.CardHeader(name, style={"fontWeight": "600", "backgroundColor": border_color, "color": "white"}),
+                dbc.CardBody([dbc.Alert(f"Error: {str(e)}", color="danger")])
+            ], className="h-100", style={"border": f"2px solid {border_color}"})
+
+    # Default outputs (no stored data)
+    risk_result = no_update
+    ai_result = no_update
+
+    # Restore risk results if stored
+    if risk_store and risk_store.get("custom_metrics"):
+        custom_metrics = risk_store["custom_metrics"]
+        custom_name = risk_store.get("custom_name", "New Supplier")
+
+        if risk_store.get("existing_metrics"):
+            existing_metrics = risk_store["existing_metrics"]
+            existing_name = risk_store.get("existing_name", "Existing Supplier")
+            risk_result = dbc.Row([
+                dbc.Col([
+                    score_single_from_store(f"Existing: {existing_name}", existing_metrics, COLOR_INFO)
+                ], md=6),
+                dbc.Col([
+                    score_single_from_store(f"Custom: {custom_name}", custom_metrics, COLOR_WARNING)
+                ], md=6),
+            ])
+        else:
+            risk_result = dbc.Row([
+                dbc.Col([
+                    html.Div([
+                        html.I(className="fas fa-info-circle fa-2x text-muted mb-2"),
+                        html.P("Select an existing supplier from the dropdown to compare", className="text-muted")
+                    ], className="text-center py-4")
+                ], md=6),
+                dbc.Col([
+                    score_single_from_store(f"Custom: {custom_name}", custom_metrics, COLOR_WARNING)
+                ], md=6),
+            ])
+
+    # Restore AI explanation if stored
+    if ai_store and ai_store.get("explanation"):
+        explanation = ai_store["explanation"]
+        timestamp = ai_store.get("timestamp", "")
+        try:
+            time_str = datetime.fromisoformat(timestamp).strftime('%I:%M %p') if timestamp else ""
+        except:
+            time_str = ""
+
+        ai_result = html.Div([
+            dbc.Card([
+                dbc.CardHeader([
+                    html.I(className="fas fa-robot me-2", style={"color": "#8b5cf6"}),
+                    html.Strong("AI Risk Analysis & Action Plan"),
+                    html.Span([
+                        html.I(className="fas fa-clock me-2"),
+                        html.Small(f"Generated {time_str}")
+                    ], className="ms-auto text-muted") if time_str else None
+                ], style={"display": "flex", "alignItems": "center", "backgroundColor": "#f3e8ff"}),
+                dbc.CardBody([
+                    dcc.Markdown(explanation, style={
+                        "whiteSpace": "pre-wrap",
+                        "lineHeight": "1.7",
+                        "fontSize": "0.95rem"
+                    })
+                ], style={"maxHeight": "500px", "overflowY": "auto"})
+            ], className="shadow-sm", style={"borderLeft": "4px solid #8b5cf6"})
+        ])
+
+    return risk_result, ai_result
 
 
 @callback(
@@ -4235,7 +4497,33 @@ def sync_compliance(slider_val, input_val):
 
 
 @callback(
+    Output("risk-results", "children", allow_duplicate=True),
+    Output("risk-results-store", "data", allow_duplicate=True),
+    Output("ai-explanation-output", "children", allow_duplicate=True),
+    Output("ai-explanation-store", "data", allow_duplicate=True),
+    Output("existing-supplier-dropdown", "value", allow_duplicate=True),
+    Input("reset-risk-btn", "n_clicks"),
+    prevent_initial_call=True
+)
+def reset_risk_analysis(n_clicks):
+    """Reset risk analysis - clear results and stores"""
+    if not n_clicks:
+        raise PreventUpdate
+
+    # Default empty state for results
+    default_results = html.Div([
+        html.I(className="fas fa-balance-scale fa-3x text-muted mb-3"),
+        html.P("Select an existing supplier and click 'Compare Risk Scores' to see side-by-side results",
+               className="text-muted text-center")
+    ], className="text-center py-4")
+
+    # Clear all: results UI, results store, AI UI, AI store, dropdown selection
+    return default_results, None, html.Div(), None, None
+
+
+@callback(
     Output("risk-results", "children"),
+    Output("risk-results-store", "data"),
     Input("score-supplier-btn", "n_clicks"),
     State("existing-supplier-dropdown", "value"),
     State("supplier-data-store", "data"),
@@ -4255,7 +4543,7 @@ def score_supplier_risk(n_clicks, existing_id, supplier_data, custom_name, otd, 
     tier_colors = {"Low": COLOR_SUCCESS, "Medium": COLOR_WARNING, "High": COLOR_DANGER}
 
     def score_single(name, metrics, border_color):
-        """Score a single supplier and return formatted result card"""
+        """Score a single supplier and return formatted result card and scores"""
         try:
             from databricks.sdk import WorkspaceClient
             w = WorkspaceClient()
@@ -4279,7 +4567,15 @@ def score_supplier_risk(n_clicks, existing_id, supplier_data, custom_name, otd, 
             confidence = pred.get("confidence", 0)
             tier_color = tier_colors.get(risk_tier, "#6b7280")
 
-            return dbc.Card([
+            # Store scores for later use
+            scores = {
+                "risk_score": risk_score,
+                "risk_tier": risk_tier,
+                "risk_factors": risk_factors,
+                "confidence": confidence
+            }
+
+            card = dbc.Card([
                 dbc.CardHeader(name, style={"fontWeight": "600", "backgroundColor": border_color, "color": "white"}),
                 dbc.CardBody([
                     # Score Display
@@ -4321,13 +4617,16 @@ def score_supplier_risk(n_clicks, existing_id, supplier_data, custom_name, otd, 
                 ])
             ], className="h-100", style={"border": f"2px solid {border_color}"})
 
+            return card, scores
+
         except Exception as e:
-            return dbc.Card([
+            error_card = dbc.Card([
                 dbc.CardHeader(name, style={"fontWeight": "600", "backgroundColor": border_color, "color": "white"}),
                 dbc.CardBody([
                     dbc.Alert(f"Error: {str(e)}", color="danger")
                 ])
             ], className="h-100", style={"border": f"2px solid {border_color}"})
+            return error_card, None
 
     # Build custom scenario metrics
     custom_metrics = {
@@ -4337,6 +4636,14 @@ def score_supplier_risk(n_clicks, existing_id, supplier_data, custom_name, otd, 
         "invoice_acc": invoice_acc,
         "payment_terms": payment_terms,
         "compliance": compliance
+    }
+
+    # Store data for session persistence
+    store_data = {
+        "custom_name": custom_name or "New Supplier",
+        "custom_metrics": custom_metrics,
+        "existing_id": existing_id,
+        "timestamp": datetime.now().isoformat()
     }
 
     # Check if existing supplier selected
@@ -4350,29 +4657,200 @@ def score_supplier_risk(n_clicks, existing_id, supplier_data, custom_name, otd, 
             "payment_terms": int(existing.get("payment_terms_days", 30)),
             "compliance": float(existing.get("contract_compliance_pct", 95))
         }
+        store_data["existing_metrics"] = existing_metrics
+        store_data["existing_name"] = existing.get('supplier_name', existing_id)
+
+        # Score both suppliers and capture scores
+        existing_card, existing_scores = score_single(f"Existing: {existing.get('supplier_name', existing_id)}", existing_metrics, COLOR_INFO)
+        custom_card, custom_scores = score_single(f"Custom: {custom_name or 'New Supplier'}", custom_metrics, COLOR_WARNING)
+
+        # Store the model scores for AI explanation alignment
+        store_data["existing_scores"] = existing_scores
+        store_data["custom_scores"] = custom_scores
 
         # Side-by-side comparison
-        return dbc.Row([
-            dbc.Col([
-                score_single(f"Existing: {existing.get('supplier_name', existing_id)}", existing_metrics, COLOR_INFO)
-            ], md=6),
-            dbc.Col([
-                score_single(f"Custom: {custom_name or 'New Supplier'}", custom_metrics, COLOR_WARNING)
-            ], md=6),
+        result_ui = dbc.Row([
+            dbc.Col([existing_card], md=6),
+            dbc.Col([custom_card], md=6),
         ])
+        # Return: UI and store data only (AI explanation has separate callback)
+        return result_ui, store_data
     else:
         # Just score custom scenario
-        return dbc.Row([
+        custom_card, custom_scores = score_single(f"Custom: {custom_name or 'New Supplier'}", custom_metrics, COLOR_WARNING)
+        store_data["custom_scores"] = custom_scores
+
+        result_ui = dbc.Row([
             dbc.Col([
                 html.Div([
                     html.I(className="fas fa-info-circle fa-2x text-muted mb-2"),
                     html.P("Select an existing supplier from the dropdown to compare", className="text-muted")
                 ], className="text-center py-4")
             ], md=6),
-            dbc.Col([
-                score_single(f"Custom: {custom_name or 'New Supplier'}", custom_metrics, COLOR_WARNING)
-            ], md=6),
+            dbc.Col([custom_card], md=6),
         ])
+        # Return: UI and store data only (AI explanation has separate callback)
+        return result_ui, store_data
+
+
+@callback(
+    Output("ai-explanation-output", "children"),
+    Output("ai-explanation-store", "data"),
+    Input("explain-risk-btn", "n_clicks"),
+    State("existing-supplier-dropdown", "value"),
+    State("supplier-data-store", "data"),
+    State("risk-supplier-id", "value"),
+    State("risk-otd", "value"),
+    State("risk-quality", "value"),
+    State("risk-invoice-accuracy", "value"),
+    State("risk-payment-terms", "value"),
+    State("risk-compliance", "value"),
+    State("risk-results-store", "data"),
+    prevent_initial_call=True
+)
+def explain_risk_with_ai(n_clicks, existing_id, supplier_data, custom_name, otd, quality, invoice_acc, payment_terms, compliance, risk_store):
+    """Use Foundation Model API to explain the risk assessment and provide detailed recommendations"""
+    if not n_clicks:
+        raise PreventUpdate
+
+    try:
+        from databricks.sdk import WorkspaceClient
+        w = WorkspaceClient()
+
+        # Get the calculated risk scores from the store
+        custom_scores = risk_store.get("custom_scores", {}) if risk_store else {}
+        existing_scores = risk_store.get("existing_scores", {}) if risk_store else {}
+
+        custom_risk_score = custom_scores.get("risk_score", "Not calculated")
+        custom_risk_tier = custom_scores.get("risk_tier", "Unknown")
+        custom_risk_factors = custom_scores.get("risk_factors", [])
+
+        # Build context about the suppliers being compared
+        custom_context = f"""
+Supplier: {custom_name or 'New Supplier'}
+ML MODEL RISK ASSESSMENT: Score = {custom_risk_score}/100, Tier = {custom_risk_tier}
+Identified Risk Factors: {', '.join(custom_risk_factors) if custom_risk_factors else 'None'}
+
+Performance Metrics:
+- On-Time Delivery: {otd}%
+- Quality Score: {quality}/100
+- Invoice Accuracy: {invoice_acc}%
+- Payment Terms: {payment_terms} days
+- Contract Compliance: {compliance}%"""
+
+        existing_context = ""
+        if existing_id and supplier_data:
+            existing = supplier_data.get(existing_id, {})
+            existing_risk_score = existing_scores.get("risk_score", "Not calculated")
+            existing_risk_tier = existing_scores.get("risk_tier", "Unknown")
+            existing_risk_factors = existing_scores.get("risk_factors", [])
+
+            existing_context = f"""
+
+Comparison Supplier: {existing.get('supplier_name', existing_id)}
+ML MODEL RISK ASSESSMENT: Score = {existing_risk_score}/100, Tier = {existing_risk_tier}
+Identified Risk Factors: {', '.join(existing_risk_factors) if existing_risk_factors else 'None'}
+
+Performance Metrics:
+- On-Time Delivery: {existing.get('on_time_delivery_pct', 'N/A')}%
+- Quality Score: {existing.get('quality_score', 'N/A')}/100
+- Invoice Accuracy: {existing.get('invoice_accuracy_pct', 'N/A')}%
+- Payment Terms: {existing.get('payment_terms_days', 'N/A')} days
+- Contract Compliance: {existing.get('contract_compliance_pct', 'N/A')}%"""
+
+        # Enhanced prompt for comprehensive analysis - aligned with model scores
+        prompt = f"""You are a senior procurement risk analyst. Our ML risk scoring model has already evaluated the suppliers below. Your job is to EXPLAIN and ELABORATE on the model's assessment, NOT to contradict it.
+
+IMPORTANT: The ML model has calculated risk scores. A score of 0-33 = Low risk, 34-66 = Medium risk, 67-100 = High risk. Your analysis MUST align with these calculated scores and tiers.
+
+{custom_context}{existing_context}
+
+INDUSTRY BENCHMARKS FOR CONTEXT:
+- On-Time Delivery: >95% (excellent), 90-95% (acceptable), <90% (concern)
+- Quality Score: >85 (excellent), 75-85 (acceptable), <75 (concern)
+- Invoice Accuracy: >95% (excellent), 90-95% (acceptable), <90% (concern)
+- Payment Terms: <30 days (aggressive), 30-60 days (standard), >60 days (extended risk)
+- Contract Compliance: >90% (excellent), 80-90% (acceptable), <80% (concern)
+
+Provide your analysis in the following format:
+
+**EXECUTIVE SUMMARY**
+Start by stating the ML model's risk assessment (score and tier), then explain WHY this classification is appropriate based on the metrics. 2-3 sentences.
+
+**RISK ANALYSIS BY CATEGORY**
+
+1. **Operational Risk (Delivery & Quality)**: Analyze OTD and Quality metrics in context of the {custom_risk_tier} risk classification. Explain business impact.
+
+2. **Financial Risk (Invoice & Payment)**: Analyze Invoice Accuracy and Payment Terms. Discuss cash flow and dispute implications.
+
+3. **Compliance Risk**: Analyze Contract Compliance. Discuss regulatory and contractual exposure.
+
+**90-DAY ACTION PLAN**
+
+Based on the {custom_risk_tier} risk classification, provide 3-4 specific, prioritized actions:
+
+1. [Immediate - Week 1-2]:
+2. [Short-term - Week 3-4]:
+3. [Medium-term - Month 2-3]:
+
+**RECOMMENDATION**
+Based on the {custom_risk_tier} ({custom_risk_score}/100) risk score, state whether to proceed, proceed with conditions, or reconsider this supplier relationship."""
+
+        prompt_escaped = prompt.replace("'", "''")
+        query = f"""SELECT ai_query('databricks-meta-llama-3-3-70b-instruct', '{prompt_escaped}') AS explanation"""
+
+        result = w.statement_execution.execute_statement(
+            warehouse_id=Config.WAREHOUSE_ID,
+            statement=query,
+            wait_timeout="50s"
+        )
+
+        if result.result and result.result.data_array:
+            explanation = result.result.data_array[0][0]
+        else:
+            explanation = "Unable to generate explanation"
+
+        # Parse and format the explanation with proper styling
+        formatted_output = html.Div([
+            dbc.Card([
+                dbc.CardHeader([
+                    html.I(className="fas fa-robot me-2", style={"color": "#8b5cf6"}),
+                    html.Strong("AI Risk Analysis & Action Plan"),
+                    html.Span([
+                        html.I(className="fas fa-clock me-2"),
+                        html.Small(f"Generated {datetime.now().strftime('%I:%M %p')}")
+                    ], className="ms-auto text-muted"),
+                    dbc.Button([
+                        html.I(className="fas fa-download me-2"),
+                        "Download"
+                    ], id="download-report-btn", color="light", size="sm", className="ms-3",
+                       style={"borderColor": "#8b5cf6", "color": "#8b5cf6"})
+                ], style={"display": "flex", "alignItems": "center", "backgroundColor": "#f3e8ff"}),
+                dbc.CardBody([
+                    dcc.Markdown(explanation, style={
+                        "whiteSpace": "pre-wrap",
+                        "lineHeight": "1.7",
+                        "fontSize": "0.95rem"
+                    })
+                ], style={"maxHeight": "500px", "overflowY": "auto"})
+            ], className="shadow-sm", style={"borderLeft": "4px solid #8b5cf6"})
+        ])
+
+        # Store the explanation for session persistence
+        store_data = {
+            "explanation": explanation,
+            "timestamp": datetime.now().isoformat(),
+            "supplier": custom_name or "New Supplier"
+        }
+
+        return formatted_output, store_data
+
+    except Exception as e:
+        error_output = dbc.Alert([
+            html.I(className="fas fa-exclamation-triangle me-2"),
+            f"Could not generate explanation: {str(e)}"
+        ], color="warning")
+        return error_output, None
 
 
 @callback(Output("architecture-node-details", "children"), Input("architecture-graph", "tapNodeData"))
@@ -4523,6 +5001,187 @@ def display_node_details(data):
         card_content.append(html.Small("(No direct Databricks link available)", className="text-muted"))
 
     return dbc.Card(dbc.CardBody(card_content), className="shadow-sm", style={"border": f"2px solid {COLOR_DARK}"})
+
+
+# ==================== SCENARIO CHANGE CONFIRMATION ====================
+# These callbacks handle the confirmation dialog when user modifies custom scenario
+# inputs after an AI summary has been generated
+
+@callback(
+    Output("scenario-change-modal", "is_open"),
+    Output("pending-scenario-change", "data"),
+    Output("previous-scenario-values", "data"),
+    Input("risk-otd", "value"),
+    Input("risk-quality", "value"),
+    Input("risk-invoice-accuracy", "value"),
+    Input("risk-payment-terms", "value"),
+    Input("risk-compliance", "value"),
+    Input("risk-supplier-id", "value"),
+    Input("scenario-change-confirm", "n_clicks"),
+    Input("scenario-change-cancel", "n_clicks"),
+    State("ai-explanation-store", "data"),
+    State("scenario-change-modal", "is_open"),
+    State("pending-scenario-change", "data"),
+    State("previous-scenario-values", "data"),
+    prevent_initial_call=True
+)
+def handle_scenario_change_confirmation(
+    otd, quality, invoice_acc, payment_terms, compliance, supplier_id,
+    confirm_clicks, cancel_clicks, ai_store, modal_open, pending, previous
+):
+    """Handle confirmation when user modifies inputs after AI summary exists"""
+    ctx = callback_context
+    if not ctx.triggered:
+        raise PreventUpdate
+
+    triggered_id = ctx.triggered[0]["prop_id"].split(".")[0]
+
+    # If confirm or cancel button clicked, close modal
+    if triggered_id == "scenario-change-confirm":
+        # User confirmed - modal closes, pending values become active
+        # The AI explanation will be cleared by another callback
+        return False, None, None
+
+    if triggered_id == "scenario-change-cancel":
+        # User cancelled - restore previous values
+        # Note: We can't directly set input values from here, so we'll just close modal
+        # The inputs will keep their current values (which is the user's change)
+        # We rely on the restore callback to handle this
+        return False, "restore", previous
+
+    # Input changed - check if we need to show confirmation
+    current_values = {
+        "otd": otd,
+        "quality": quality,
+        "invoice_acc": invoice_acc,
+        "payment_terms": payment_terms,
+        "compliance": compliance,
+        "supplier_id": supplier_id
+    }
+
+    # If AI explanation exists and modal is not already open
+    if ai_store and not modal_open:
+        # Store current (new) values as pending and previous for restore
+        if previous is None:
+            # First change after AI summary - previous is what we need to store
+            # But we don't have previous values here, so use current as a fallback
+            pass
+
+        return True, current_values, previous if previous else current_values
+
+    # No AI explanation or modal already open - no action needed
+    return modal_open, pending, previous if previous else current_values
+
+
+@callback(
+    Output("ai-explanation-output", "children", allow_duplicate=True),
+    Output("ai-explanation-store", "data", allow_duplicate=True),
+    Input("scenario-change-confirm", "n_clicks"),
+    prevent_initial_call=True
+)
+def clear_ai_on_confirm(n_clicks):
+    """Clear AI explanation when user confirms scenario change"""
+    if not n_clicks:
+        raise PreventUpdate
+
+    # Clear the AI explanation
+    return html.Div([
+        dbc.Alert([
+            html.I(className="fas fa-info-circle me-2"),
+            "Scenario modified. Click 'Explain Risk with AI' to generate a new analysis."
+        ], color="info", className="mt-3")
+    ]), None
+
+
+@callback(
+    Output("risk-otd", "value", allow_duplicate=True),
+    Output("risk-quality", "value", allow_duplicate=True),
+    Output("risk-invoice-accuracy", "value", allow_duplicate=True),
+    Output("risk-payment-terms", "value", allow_duplicate=True),
+    Output("risk-compliance", "value", allow_duplicate=True),
+    Output("risk-supplier-id", "value", allow_duplicate=True),
+    Input("pending-scenario-change", "data"),
+    State("previous-scenario-values", "data"),
+    prevent_initial_call=True
+)
+def restore_values_on_cancel(pending, previous):
+    """Restore previous values when user cancels scenario change"""
+    if pending != "restore" or not previous:
+        raise PreventUpdate
+
+    return (
+        previous.get("otd", 85),
+        previous.get("quality", 78),
+        previous.get("invoice_acc", 92),
+        previous.get("payment_terms", 60),
+        previous.get("compliance", 88),
+        previous.get("supplier_id", "New Supplier")
+    )
+
+
+# Store previous values when AI explanation is generated successfully
+@callback(
+    Output("previous-scenario-values", "data", allow_duplicate=True),
+    Input("ai-explanation-store", "data"),
+    State("risk-otd", "value"),
+    State("risk-quality", "value"),
+    State("risk-invoice-accuracy", "value"),
+    State("risk-payment-terms", "value"),
+    State("risk-compliance", "value"),
+    State("risk-supplier-id", "value"),
+    prevent_initial_call=True
+)
+def store_values_on_ai_generation(ai_store, otd, quality, invoice_acc, payment_terms, compliance, supplier_id):
+    """Store current values when AI explanation is successfully generated"""
+    if not ai_store:
+        raise PreventUpdate
+
+    return {
+        "otd": otd,
+        "quality": quality,
+        "invoice_acc": invoice_acc,
+        "payment_terms": payment_terms,
+        "compliance": compliance,
+        "supplier_id": supplier_id
+    }
+
+
+# ============================================================================
+# AI REPORT DOWNLOAD CALLBACK
+# ============================================================================
+@callback(
+    Output("download-ai-report", "data"),
+    Input("download-report-btn", "n_clicks"),
+    State("ai-explanation-store", "data"),
+    prevent_initial_call=True
+)
+def download_ai_report(n_clicks, ai_store):
+    """Download the AI risk analysis report as a text file"""
+    if not n_clicks or not ai_store:
+        raise PreventUpdate
+
+    explanation = ai_store.get("explanation", "No report available")
+    supplier = ai_store.get("supplier", "Unknown")
+    timestamp = ai_store.get("timestamp", "")
+
+    # Format the report content
+    content = f"""AI Risk Analysis Report
+{'='*60}
+Supplier: {supplier}
+Generated: {timestamp}
+{'='*60}
+
+{explanation}
+
+{'='*60}
+Report generated by S2P Supplier Risk Intelligence Platform
+"""
+
+    # Create safe filename
+    safe_supplier = supplier.replace(' ', '_').replace('/', '-').replace('\\', '-')
+    filename = f"risk_analysis_{safe_supplier}.txt"
+
+    return dcc.send_string(content, filename)
 
 
 if __name__ == "__main__":

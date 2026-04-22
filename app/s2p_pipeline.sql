@@ -223,8 +223,8 @@ AS SELECT
   SUM(CASE WHEN gr.quality_check_passed THEN 1 ELSE 0 END) AS passed_quality_checks,
   -- Invoice performance
   COUNT(DISTINCT i.invoice_id) AS total_invoices,
-  SUM(CASE WHEN i.match_status = 'Matched' THEN 1 ELSE 0 END) AS matched_invoices,
-  ROUND(SUM(CASE WHEN i.match_status = 'Matched' THEN 1 ELSE 0 END) * 100.0 /
+  COUNT(DISTINCT CASE WHEN i.match_status = 'Matched' THEN i.invoice_id END) AS matched_invoices,
+  ROUND(COUNT(DISTINCT CASE WHEN i.match_status = 'Matched' THEN i.invoice_id END) * 100.0 /
         NULLIF(COUNT(DISTINCT i.invoice_id), 0), 1) AS invoice_match_rate,
   -- Payment performance
   COUNT(DISTINCT p.payment_id) AS total_payments,
@@ -235,7 +235,7 @@ AS SELECT
   ROUND(
     (COALESCE(AVG(gr.fulfillment_rate), 0) * 0.3 +
      COALESCE(AVG(gr.quality_score), 0) * 0.3 +
-     COALESCE(SUM(CASE WHEN i.match_status = 'Matched' THEN 1 ELSE 0 END) * 100.0 /
+     COALESCE(COUNT(DISTINCT CASE WHEN i.match_status = 'Matched' THEN i.invoice_id END) * 100.0 /
               NULLIF(COUNT(DISTINCT i.invoice_id), 0), 0) * 0.4), 1
   ) AS composite_score,
   current_timestamp() AS calculated_at

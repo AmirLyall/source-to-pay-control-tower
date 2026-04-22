@@ -16,6 +16,16 @@
 # COMMAND ----------
 
 # MAGIC %md
+# MAGIC ## Install Dependencies
+
+# COMMAND ----------
+
+# MAGIC %pip install databricks-sdk
+# MAGIC dbutils.library.restartPython()
+
+# COMMAND ----------
+
+# MAGIC %md
 # MAGIC ## Parameters
 
 # COMMAND ----------
@@ -60,7 +70,11 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.iam import PermissionLevel
 from databricks.sdk.service.catalog import SecurableType, PermissionsChange
 
-w = WorkspaceClient()
+# Use explicit authentication on Databricks
+w = WorkspaceClient(
+    host=spark.conf.get("spark.databricks.workspaceUrl"),
+    token=dbutils.notebook.entry_point.getDbutils().notebook().getContext().apiToken().get()
+)
 
 # Get the app's service principal
 print(f"Looking up app: {app_name}")

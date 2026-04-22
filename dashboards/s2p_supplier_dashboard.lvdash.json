@@ -1,0 +1,257 @@
+{
+  "pages": [
+    {
+      "name": "supplier_overview",
+      "displayName": "Supplier Overview",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "multilineTextboxSpec": {
+              "lines": ["## S2P Supplier Risk & Performance"]
+            }
+          },
+          "position": {"x": 0, "y": 0, "width": 6, "height": 1}
+        },
+        {
+          "widget": {
+            "name": "subtitle",
+            "multilineTextboxSpec": {
+              "lines": ["ML Model Risk Scores - Real-time supplier risk monitoring"]
+            }
+          },
+          "position": {"x": 0, "y": 1, "width": 6, "height": 1}
+        },
+        {
+          "widget": {
+            "name": "total-suppliers",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "supplier_counts",
+                  "fields": [
+                    {"name": "total_suppliers", "expression": "`total_suppliers`"}
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {"fieldName": "total_suppliers", "displayName": "Total Suppliers"}
+              },
+              "frame": {"showTitle": true, "title": "Total Suppliers"}
+            }
+          },
+          "position": {"x": 0, "y": 2, "width": 2, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "high-risk-suppliers",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "risk_summary",
+                  "fields": [
+                    {"name": "high_risk_count", "expression": "`high_risk_count`"}
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {"fieldName": "high_risk_count", "displayName": "High Risk"}
+              },
+              "frame": {"showTitle": true, "title": "High Risk Suppliers"}
+            }
+          },
+          "position": {"x": 2, "y": 2, "width": 2, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "avg-risk-score",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "risk_summary",
+                  "fields": [
+                    {"name": "avg_risk_score", "expression": "`avg_risk_score`"}
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {"fieldName": "avg_risk_score", "displayName": "Avg Score"}
+              },
+              "frame": {"showTitle": true, "title": "Average Risk Score"}
+            }
+          },
+          "position": {"x": 4, "y": 2, "width": 2, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "risk-distribution",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "risk_distribution",
+                  "fields": [
+                    {"name": "current_risk_tier", "expression": "`current_risk_tier`"},
+                    {"name": "supplier_count", "expression": "`supplier_count`"}
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {"fieldName": "current_risk_tier", "scale": {"type": "categorical"}, "displayName": "Risk Tier"},
+                "y": {"fieldName": "supplier_count", "scale": {"type": "quantitative"}, "displayName": "Suppliers"}
+              },
+              "frame": {"showTitle": true, "title": "Risk Distribution"}
+            }
+          },
+          "position": {"x": 0, "y": 5, "width": 3, "height": 5}
+        },
+        {
+          "widget": {
+            "name": "top-risk-suppliers",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "top_risk_suppliers",
+                  "fields": [
+                    {"name": "supplier_name", "expression": "`supplier_name`"},
+                    {"name": "ml_risk_score", "expression": "`ml_risk_score`"},
+                    {"name": "on_time_delivery_pct", "expression": "`on_time_delivery_pct`"},
+                    {"name": "master_quality_score", "expression": "`master_quality_score`"}
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {"fieldName": "supplier_name", "displayName": "Supplier"},
+                  {"fieldName": "ml_risk_score", "displayName": "Risk Score"},
+                  {"fieldName": "on_time_delivery_pct", "displayName": "On-Time %"},
+                  {"fieldName": "master_quality_score", "displayName": "Quality"}
+                ]
+              },
+              "frame": {"showTitle": true, "title": "Top Risk Suppliers"}
+            }
+          },
+          "position": {"x": 3, "y": 5, "width": 3, "height": 5}
+        },
+        {
+          "widget": {
+            "name": "spend-by-category",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "spend_by_category",
+                  "fields": [
+                    {"name": "supplier_category", "expression": "`supplier_category`"},
+                    {"name": "total_spend", "expression": "`total_spend`"}
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "pie",
+              "encodings": {
+                "color": {"fieldName": "supplier_category", "scale": {"type": "categorical"}, "displayName": "Category"},
+                "angle": {"fieldName": "total_spend", "scale": {"type": "quantitative"}, "displayName": "Total Spend"}
+              },
+              "frame": {"showTitle": true, "title": "Spend by Category"}
+            }
+          },
+          "position": {"x": 0, "y": 10, "width": 3, "height": 5}
+        },
+        {
+          "widget": {
+            "name": "compliance-status",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "compliance_status",
+                  "fields": [
+                    {"name": "status", "expression": "`status`"},
+                    {"name": "cert_count", "expression": "`cert_count`"}
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {"fieldName": "status", "scale": {"type": "categorical"}, "displayName": "Status"},
+                "y": {"fieldName": "cert_count", "scale": {"type": "quantitative"}, "displayName": "Certifications"}
+              },
+              "frame": {"showTitle": true, "title": "Compliance Status"}
+            }
+          },
+          "position": {"x": 3, "y": 10, "width": 3, "height": 5}
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "supplier_counts",
+      "displayName": "Supplier Counts",
+      "query": "SELECT COUNT(DISTINCT supplier_id) AS total_suppliers FROM classic_stable_yjf2bi_catalog.s2p_gold.gold_ml_risk_scores"
+    },
+    {
+      "name": "risk_summary",
+      "displayName": "Risk Summary",
+      "query": "SELECT COUNT(CASE WHEN ml_risk_score >= 70 THEN 1 END) AS high_risk_count, ROUND(AVG(ml_risk_score), 1) AS avg_risk_score FROM classic_stable_yjf2bi_catalog.s2p_gold.gold_ml_risk_scores"
+    },
+    {
+      "name": "risk_distribution",
+      "displayName": "Risk Distribution",
+      "query": "SELECT ml_risk_tier AS current_risk_tier, COUNT(*) AS supplier_count FROM classic_stable_yjf2bi_catalog.s2p_gold.gold_ml_risk_scores GROUP BY ml_risk_tier ORDER BY supplier_count DESC"
+    },
+    {
+      "name": "top_risk_suppliers",
+      "displayName": "Top Risk Suppliers",
+      "query": "SELECT supplier_name, ROUND(ml_risk_score, 1) AS ml_risk_score, ROUND(on_time_delivery_pct, 1) AS on_time_delivery_pct, ROUND(quality_score, 1) AS master_quality_score FROM classic_stable_yjf2bi_catalog.s2p_gold.gold_ml_risk_scores ORDER BY ml_risk_score DESC LIMIT 10"
+    },
+    {
+      "name": "spend_by_category",
+      "displayName": "Spend by Category",
+      "query": "SELECT supplier_category, SUM(total_spend) AS total_spend FROM classic_stable_yjf2bi_catalog.s2p_gold.gold_spend_summary GROUP BY supplier_category ORDER BY total_spend DESC LIMIT 8"
+    },
+    {
+      "name": "compliance_status",
+      "displayName": "Compliance Status",
+      "query": "SELECT status, COUNT(*) AS cert_count FROM classic_stable_yjf2bi_catalog.s2p_gold.supplier_compliance_status GROUP BY status ORDER BY cert_count DESC"
+    }
+  ]
+}

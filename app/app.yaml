@@ -3,76 +3,72 @@ command:
   - app.py
 
 env:
-  # Unity Catalog (from bundle variables)
+  # Unity Catalog
   - name: S2P_CATALOG
-    value: ${var.catalog}
+    value: classic_stable_yjf2bi_catalog
   - name: S2P_BRONZE_SCHEMA
-    value: ${var.bronze_schema}
+    value: s2p_bronze
   - name: S2P_SILVER_SCHEMA
-    value: ${var.silver_schema}
+    value: s2p_silver
   - name: S2P_GOLD_SCHEMA
-    value: ${var.gold_schema}
+    value: s2p_gold
   - name: S2P_OPERATIONAL_SCHEMA
-    value: ${var.operational_schema}
+    value: s2p_operational
 
   # SQL Warehouse
   - name: S2P_WAREHOUSE_ID
-    value: ${var.warehouse_id}
+    value: e77668d9394d2650
 
-  # Genie Space (from resource reference)
+  # Genie Space
   - name: GENIE_SPACE_ID
-    value: ${var.genie_space_id}
+    value: "01f13cfaaeb71fa891e6a1ffb7952d84"
 
   # Pipeline
   - name: S2P_PIPELINE_ID
-    value: ${var.pipeline_id}
+    value: b25b4052-b1fe-41a1-9498-7d929c3626b8
 
   # Dashboard
   - name: S2P_DASHBOARD_ID
-    value: ${var.dashboard_id}
+    value: "01f139b322db1baf8beb227127e28e15"
 
   # Model Serving
   - name: S2P_MODEL_ENDPOINT
-    value: ${var.model_endpoint_name}
+    value: supplier-risk-scorer
 
-  # Lakebase (manual post-deploy - see DEPLOYMENT.md)
+  # Lakebase
   - name: S2P_LAKEBASE_PROJECT
-    value: ${var.lakebase_project_name}
+    value: s2p-operations-db
   - name: S2P_LAKEBASE_PROJECT_ID
-    value: ${var.lakebase_project_id}
+    value: 52a935fe-0e24-4740-8cfd-648cfe194201
   - name: S2P_LAKEBASE_BRANCH_ID
-    value: ${var.lakebase_branch_id}
+    value: br-morning-tree-d2uh6ebp
   - name: S2P_LAKEBASE_ENDPOINT
-    value: ${var.lakebase_endpoint}
+    value: ep-blue-forest-d2qtgst1.database.us-east-1.cloud.databricks.com
   - name: S2P_LAKEBASE_ENDPOINT_PATH
-    value: ${var.lakebase_endpoint_path}
+    value: projects/s2p-operations-db/branches/production/endpoints/primary
 
   # Workspace
   - name: S2P_WORKSPACE_ORG_ID
-    value: ${var.workspace_org_id}
+    value: "7474652238040987"
 
   # Volumes
   - name: S2P_RAW_DATA_VOLUME
-    value: /Volumes/${var.catalog}/${var.bronze_schema}/raw_data
+    value: /Volumes/classic_stable_yjf2bi_catalog/s2p_bronze/raw_data
   - name: S2P_SUPPLIER_DOCS_VOLUME
-    value: /Volumes/${var.catalog}/${var.bronze_schema}/supplier_documents
+    value: /Volumes/classic_stable_yjf2bi_catalog/s2p_bronze/supplier_documents
 
 resources:
   - name: sql-warehouse
     sql_warehouse:
-      id: ${var.warehouse_id}
+      id: e77668d9394d2650
       permission: CAN_USE
-  - name: genie-space
-    genie_space:
-      id: ${var.genie_space_id}
-      permission: CAN_MANAGE
   - name: serving-endpoint
     serving_endpoint:
-      name: ${var.model_endpoint_name}
+      name: supplier-risk-scorer
       permission: CAN_QUERY
   - name: supplier-documents
     volume:
-      catalog_name: ${var.catalog}
-      schema_name: ${var.bronze_schema}
+      catalog_name: classic_stable_yjf2bi_catalog
+      schema_name: s2p_bronze
       volume_name: supplier_documents
       permission: READ_WRITE

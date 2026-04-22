@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS {catalog}.{gold_schema}.supplier_compliance_status (
 
     -- Metadata
     parsed_at TIMESTAMP COMMENT 'When document was parsed',
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP() COMMENT 'Last update timestamp'
+    updated_at TIMESTAMP COMMENT 'Last update timestamp'
 )
 USING DELTA
 CLUSTER BY (supplier_id)
@@ -178,10 +178,11 @@ sample_data = [
 ]
 
 # Create DataFrame
-from pyspark.sql.types import StructType, StructField, StringType, DateType, DecimalType, ArrayType
+from pyspark.sql.types import StructType, StructField, StringType, DateType, DoubleType, ArrayType
 from pyspark.sql import functions as F
 from datetime import datetime
 
+# Use DoubleType for audit_score (will be cast to decimal later)
 schema = StructType([
     StructField("compliance_id", StringType(), False),
     StructField("supplier_id", StringType(), False),
@@ -193,11 +194,14 @@ schema = StructType([
     StructField("issue_date", StringType(), True),
     StructField("expiry_date", StringType(), True),
     StructField("status", StringType(), False),
-    StructField("audit_score", DecimalType(5, 2), True),
+    StructField("audit_score", DoubleType(), True),
     StructField("compliance_gaps", ArrayType(StringType()), True),
 ])
 
 df = spark.createDataFrame(sample_data, schema)
+
+# Cast audit_score to decimal
+df = df.withColumn("audit_score", F.col("audit_score").cast("decimal(5,2)"))
 
 # Add computed columns
 df = df.withColumn("issue_date", F.to_date(F.col("issue_date"))) \
