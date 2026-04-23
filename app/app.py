@@ -14,6 +14,13 @@ from datetime import datetime
 import plotly.express as px
 import plotly.graph_objects as go
 import pandas as pd
+import threading
+import uuid
+import time
+
+# Thread-safe storage for streaming MAS requests
+# Stores {request_id: {"status": str, "agent": str, "response": str, "complete": bool, "error": str}}
+_mas_request_status = {}
 
 # Load extra cytoscape layouts
 cyto.load_extra_layouts()
@@ -1635,8 +1642,12 @@ def create_assistant_page():
             html.Span(id="assistant-agent-badge", style={"display": "none"}),
         ]),
 
-        # Store for conversation state
+        # Stores for conversation and streaming state
         dcc.Store(id="assistant-conversation-store", data={"conversation_id": None, "messages": [], "last_agent": None}),
+        dcc.Store(id="assistant-request-store", data={"request_id": None, "pending": False}),
+
+        # Interval for polling streaming status (disabled by default)
+        dcc.Interval(id="assistant-status-interval", interval=500, n_intervals=0, disabled=True),
     ])
 
 
@@ -4642,6 +4653,146 @@ def create_data_table_from_results(columns, rows):
        style={"marginTop": "0.5rem", "marginBottom": "0"})
 
 
+# ==================== AI ASSISTANT STREAMING ====================
+
+def stream_mas_request(request_id: str, question: str):
+    """
+    Stream a request to the MAS endpoint in a background thread.
+    Updates _mas_request_status with real-time progress.
+
+    Status flow: "connecting" -> "routing" -> "querying_agent" -> "generating" -> "complete"
+    """
+    import requests
+    from databricks.sdk import WorkspaceClient
+
+    global _mas_request_status
+
+    try:
+        _mas_request_status[request_id] = {
+            "status": "connecting",
+            "agent": None,
+            "response": "",
+            "complete": False,
+            "error": None,
+            "question": question
+        }
+
+        w = WorkspaceClient()
+        workspace_host = w.config.host.rstrip("/")
+        auth_headers = w.config.authenticate()
+        mas_endpoint = Config.MAS_ENDPOINT_NAME
+
+        agent_url = f"{workspace_host}/serving-endpoints/{mas_endpoint}/invocations"
+
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream"
+        }
+
+        payload = {
+            "input": [{"role": "user", "content": question}],
+            "stream": True
+        }
+
+        _mas_request_status[request_id]["status"] = "routing"
+
+        # Stream the response
+        response = requests.post(
+            agent_url,
+            json=payload,
+            headers=headers,
+            stream=True,
+            timeout=120
+        )
+
+        if response.status_code != 200:
+            _mas_request_status[request_id]["error"] = f"HTTP {response.status_code}"
+            _mas_request_status[request_id]["complete"] = True
+            return
+
+        full_response = ""
+        agent_name = "supervisor"
+        current_step = 0
+
+        for line in response.iter_lines():
+            if not line:
+                continue
+
+            line_str = line.decode('utf-8')
+            if not line_str.startswith('data: '):
+                continue
+
+            try:
+                data = json.loads(line_str[6:])  # Remove 'data: ' prefix
+                event_type = data.get("type", "")
+
+                # Detect agent being called
+                if event_type == "response.output_item.done":
+                    item = data.get("item", {})
+                    if item.get("type") == "function_call":
+                        agent_name = item.get("name", "supervisor")
+                        # Clean up agent name
+                        if "analytics" in agent_name.lower():
+                            agent_name = "analytics"
+                        elif "compliance" in agent_name.lower():
+                            agent_name = "compliance"
+                        elif "risk" in agent_name.lower():
+                            agent_name = "risk"
+                        _mas_request_status[request_id]["agent"] = agent_name
+                        _mas_request_status[request_id]["status"] = "querying_agent"
+
+                # Track step changes
+                step = data.get("step", current_step)
+                if step > current_step:
+                    current_step = step
+                    if step == 2:
+                        _mas_request_status[request_id]["status"] = "generating"
+
+                # Accumulate response text
+                if event_type == "response.output_text.delta":
+                    delta = data.get("delta", "")
+                    if step == 2:  # Only accumulate final response
+                        full_response += delta
+                        _mas_request_status[request_id]["response"] = full_response
+
+                # Check for completion
+                if event_type == "response.done":
+                    break
+
+            except json.JSONDecodeError:
+                continue
+
+        _mas_request_status[request_id]["response"] = full_response
+        _mas_request_status[request_id]["agent"] = agent_name
+        _mas_request_status[request_id]["status"] = "complete"
+        _mas_request_status[request_id]["complete"] = True
+
+    except Exception as e:
+        _mas_request_status[request_id]["error"] = str(e)
+        _mas_request_status[request_id]["complete"] = True
+
+
+def start_mas_request(question: str) -> str:
+    """Start a streaming MAS request in a background thread. Returns request_id."""
+    request_id = str(uuid.uuid4())
+    thread = threading.Thread(target=stream_mas_request, args=(request_id, question))
+    thread.daemon = True
+    thread.start()
+    return request_id
+
+
+def get_mas_request_status(request_id: str) -> dict:
+    """Get the current status of a MAS request."""
+    return _mas_request_status.get(request_id, {"status": "not_found", "complete": True})
+
+
+def cleanup_mas_request(request_id: str):
+    """Clean up a completed request."""
+    if request_id in _mas_request_status:
+        del _mas_request_status[request_id]
+
+
 # ==================== AI ASSISTANT (MAS) CALLBACKS ====================
 
 # Sample question click handler
@@ -4674,21 +4825,300 @@ def handle_sample_question_click(n_clicks_list):
     raise PreventUpdate
 
 
+# Status message mapping for real events
+ASSISTANT_STATUS_MESSAGES = {
+    "connecting": {"text": "Connecting to AI Assistant...", "icon": "fa-plug"},
+    "routing": {"text": "Analyzing question...", "icon": "fa-brain"},
+    "querying_agent": {"text": "Querying {agent} agent...", "icon": "fa-database"},
+    "generating": {"text": "Generating response...", "icon": "fa-pen"},
+    "complete": {"text": "Complete", "icon": "fa-check"},
+}
+
+
+@callback(
+    Output("assistant-chat-history", "children", allow_duplicate=True),
+    Output("assistant-request-store", "data"),
+    Output("assistant-status-interval", "disabled"),
+    Output("assistant-question-input", "value", allow_duplicate=True),
+    Input("assistant-ask-btn", "n_clicks"),
+    Input("assistant-question-input", "n_submit"),
+    State("assistant-question-input", "value"),
+    State("assistant-chat-history", "children"),
+    prevent_initial_call=True
+)
+def start_assistant_request(n_clicks, n_submit, question, chat_history):
+    """Start async MAS request and show loading state with real progress"""
+    if (not n_clicks and not n_submit) or not question or not question.strip():
+        raise PreventUpdate
+
+    # Start the streaming request
+    request_id = start_mas_request(question.strip())
+
+    # Add user message to chat
+    user_message = html.Div([
+        html.Div([
+            html.I(className="fas fa-user me-2", style={"color": "#3b82f6"}),
+            html.Strong("You"),
+        ], className="mb-2"),
+        html.P(question, className="mb-0", style={"color": "#1e293b"}),
+    ], style={
+        "backgroundColor": "#eff6ff",
+        "padding": "1rem",
+        "borderRadius": "8px",
+        "border": "1px solid #bfdbfe",
+        "marginBottom": "1rem"
+    })
+
+    # Add loading indicator (will be replaced by poll callback)
+    loading_message = html.Div([
+        html.Div([
+            html.I(className="fas fa-robot me-2", style={"color": COLOR_ACCENT}),
+            html.Strong("AI Assistant"),
+        ], className="mb-2"),
+        html.Div([
+            html.I(className="fas fa-plug fa-spin me-2", style={"color": "#64748b"}),
+            html.Span("Connecting to AI Assistant...", style={"color": "#64748b"})
+        ], id="assistant-loading-status"),
+    ], id="assistant-loading-message", style={
+        "backgroundColor": "white",
+        "padding": "1rem",
+        "borderRadius": "8px",
+        "border": "1px solid #e2e8f0",
+        "marginBottom": "1rem"
+    })
+
+    # Update chat history
+    if isinstance(chat_history, list):
+        new_history = chat_history + [user_message, loading_message]
+    else:
+        new_history = [chat_history, user_message, loading_message]
+
+    # Store request ID and enable polling interval
+    request_store = {"request_id": request_id, "pending": True, "question": question}
+
+    return new_history, request_store, False, ""  # False = interval enabled
+
+
 @callback(
     Output("assistant-chat-history", "children"),
     Output("assistant-response-content", "children"),
     Output("assistant-agent-badge", "children"),
     Output("assistant-conversation-store", "data"),
-    Output("assistant-question-input", "value"),
+    Output("assistant-request-store", "data", allow_duplicate=True),
+    Output("assistant-status-interval", "disabled", allow_duplicate=True),
+    Input("assistant-status-interval", "n_intervals"),
+    State("assistant-request-store", "data"),
+    State("assistant-chat-history", "children"),
+    State("assistant-conversation-store", "data"),
+    prevent_initial_call=True
+)
+def poll_assistant_status(n_intervals, request_store, chat_history, conv_state):
+    """Poll for streaming status and update UI with real progress"""
+    if not request_store or not request_store.get("pending"):
+        raise PreventUpdate
+
+    request_id = request_store.get("request_id")
+    if not request_id:
+        raise PreventUpdate
+
+    # Get current status
+    status = get_mas_request_status(request_id)
+
+    if not status.get("complete"):
+        # Still processing - update the loading message with real status
+        current_status = status.get("status", "connecting")
+        agent = status.get("agent")
+
+        status_info = ASSISTANT_STATUS_MESSAGES.get(current_status, ASSISTANT_STATUS_MESSAGES["connecting"])
+        status_text = status_info["text"]
+        if agent and "{agent}" in status_text:
+            status_text = status_text.format(agent=agent.title())
+
+        # Update the loading message in chat history
+        if isinstance(chat_history, list) and len(chat_history) > 0:
+            # Replace the last message (loading indicator) with updated status
+            loading_message = html.Div([
+                html.Div([
+                    html.I(className="fas fa-robot me-2", style={"color": COLOR_ACCENT}),
+                    html.Strong("AI Assistant"),
+                ], className="mb-2"),
+                html.Div([
+                    html.I(className=f"fas {status_info['icon']} fa-spin me-2", style={"color": "#64748b"}),
+                    html.Span(status_text, style={"color": "#64748b"})
+                ]),
+            ], id="assistant-loading-message", style={
+                "backgroundColor": "white",
+                "padding": "1rem",
+                "borderRadius": "8px",
+                "border": "1px solid #e2e8f0",
+                "marginBottom": "1rem"
+            })
+            new_history = chat_history[:-1] + [loading_message]
+            return new_history, no_update, no_update, no_update, no_update, no_update
+
+        raise PreventUpdate
+
+    # Request complete - render final response
+    cleanup_mas_request(request_id)
+    question = request_store.get("question", "")
+
+    # Check for errors
+    if status.get("error"):
+        error_message = html.Div([
+            html.Div([
+                html.I(className="fas fa-exclamation-circle me-2", style={"color": "#dc2626"}),
+                html.Strong("Error"),
+            ], className="mb-2"),
+            html.P(f"Error: {status.get('error')}", className="mb-0"),
+        ], style={
+            "backgroundColor": "#fef2f2",
+            "padding": "1rem",
+            "borderRadius": "8px",
+            "border": "1px solid #fecaca",
+            "marginBottom": "1rem"
+        })
+
+        if isinstance(chat_history, list) and len(chat_history) > 0:
+            new_history = chat_history[:-1] + [error_message]
+        else:
+            new_history = [error_message]
+
+        return new_history, [], None, conv_state, {"request_id": None, "pending": False}, True
+
+    # Success - build the response message
+    response_text = status.get("response", "")
+    agent_name = status.get("agent", "supervisor")
+
+    # Use existing visualization and message building logic
+    return _build_assistant_response(
+        question, response_text, agent_name, chat_history, conv_state
+    )
+
+
+def _build_assistant_response(question, response_text, agent_name, chat_history, conv_state):
+    """Build the final assistant response with visualizations"""
+
+    # Agent badge colors
+    AGENT_COLORS = {
+        "analytics": {"bg": "#fef3c7", "border": "#fcd34d", "text": "#92400e", "icon": "fa-chart-bar"},
+        "compliance": {"bg": "#dbeafe", "border": "#93c5fd", "text": "#1e40af", "icon": "fa-book"},
+        "risk": {"bg": "#ffedd5", "border": "#fdba74", "text": "#9a3412", "icon": "fa-shield-alt"},
+        "supervisor": {"bg": "#f3e8ff", "border": "#c4b5fd", "text": "#6b21a8", "icon": "fa-sitemap"},
+    }
+
+    def create_agent_badge(name):
+        agent_key = name.lower().replace(" ", "_")
+        colors = AGENT_COLORS.get(agent_key, {"bg": "#f1f5f9", "border": "#cbd5e1", "text": "#475569", "icon": "fa-robot"})
+        display_name = name.replace("_", " ").title()
+        return html.Span([
+            html.I(className=f"fas {colors['icon']} me-1"),
+            display_name
+        ], style={
+            "backgroundColor": colors["bg"],
+            "border": f"1px solid {colors['border']}",
+            "color": colors["text"],
+            "padding": "0.25rem 0.5rem",
+            "borderRadius": "4px",
+            "fontSize": "0.75rem",
+            "fontWeight": "600"
+        })
+
+    # Parse markdown
+    parsed_text = parse_markdown_text(response_text) if response_text else "I've processed your query."
+    agent_badge = create_agent_badge(agent_name)
+
+    # Check for SQL visualization (analytics agent)
+    visualization_content = None
+    data_table_content = None
+    extracted_sql = None
+    columns = None
+    rows = None
+
+    if agent_name.lower() in ["analytics", "analytics_agent"]:
+        extracted_sql = extract_sql_from_response(response_text)
+        if extracted_sql:
+            warehouse_id = Config.WAREHOUSE_ID
+            columns, rows = execute_analytics_sql(extracted_sql, warehouse_id)
+            if columns and rows:
+                visualization_content = create_visualization_from_data(columns, rows, question)
+                data_table_content = create_data_table_from_results(columns, rows)
+
+    # Build message content
+    message_content = [
+        html.Div([
+            html.I(className="fas fa-robot me-2", style={"color": COLOR_ACCENT}),
+            html.Strong("AI Assistant"),
+            html.Span(" via ", style={"color": "#94a3b8", "fontWeight": "normal"}),
+            agent_badge,
+        ], className="mb-2"),
+        html.Div(parsed_text, style={"color": "#475569", "lineHeight": "1.6"}),
+    ]
+
+    # Add visualizations if available
+    if visualization_content or data_table_content:
+        viz_section = []
+        if visualization_content:
+            viz_section.append(html.Div([visualization_content], style={
+                "backgroundColor": "#f8fafc", "borderRadius": "8px", "padding": "1rem",
+                "marginTop": "1rem", "border": "1px solid #e2e8f0"
+            }))
+        if data_table_content:
+            viz_section.append(html.Details([
+                html.Summary([html.I(className="fas fa-table me-2"),
+                             f"View Data Table ({len(rows) if rows else 0} rows)"],
+                            style={"cursor": "pointer", "color": "#3b82f6", "fontWeight": "600", "marginTop": "0.75rem"}),
+                html.Div([data_table_content], style={"maxHeight": "300px", "overflowY": "auto", "marginTop": "0.5rem"})
+            ], className="mt-2"))
+        if extracted_sql:
+            viz_section.append(html.Details([
+                html.Summary([html.I(className="fas fa-code me-2"), "View SQL Query"],
+                            style={"cursor": "pointer", "color": "#64748b", "fontWeight": "500", "marginTop": "0.5rem", "fontSize": "0.85rem"}),
+                html.Pre(extracted_sql, style={
+                    "backgroundColor": "#1e293b", "color": "#e2e8f0", "padding": "0.75rem",
+                    "borderRadius": "6px", "fontSize": "0.75rem", "overflowX": "auto",
+                    "whiteSpace": "pre-wrap", "marginTop": "0.5rem"
+                })
+            ]))
+        message_content.extend(viz_section)
+
+    assistant_message = html.Div(message_content, style={
+        "backgroundColor": "white", "padding": "1rem", "borderRadius": "8px",
+        "border": "1px solid #e2e8f0", "marginBottom": "1rem"
+    })
+
+    # Update chat history (replace loading message with response)
+    if isinstance(chat_history, list) and len(chat_history) > 0:
+        new_history = chat_history[:-1] + [assistant_message]
+    else:
+        new_history = [assistant_message]
+
+    conv_state["last_agent"] = agent_name
+
+    # Return: chat_history, response_content, agent_badge, conv_state, request_store, interval_disabled
+    return new_history, [], agent_badge, conv_state, {"request_id": None, "pending": False}, True
+
+
+# Legacy callback - keeping for fallback but should not be triggered
+@callback(
+    Output("assistant-chat-history", "children", allow_duplicate=True),
+    Output("assistant-response-content", "children", allow_duplicate=True),
+    Output("assistant-agent-badge", "children", allow_duplicate=True),
+    Output("assistant-conversation-store", "data", allow_duplicate=True),
+    Output("assistant-question-input", "value", allow_duplicate=True),
     Input("assistant-ask-btn", "n_clicks"),
     Input("assistant-question-input", "n_submit"),
     State("assistant-question-input", "value"),
     State("assistant-chat-history", "children"),
     State("assistant-conversation-store", "data"),
+    State("assistant-request-store", "data"),
     prevent_initial_call=True
 )
-def handle_assistant_question(n_clicks, n_submit, question, chat_history, conv_state):
-    """Handle AI Assistant question via Multi-Agent Supervisor"""
+def handle_assistant_question_legacy(n_clicks, n_submit, question, chat_history, conv_state, request_store):
+    """Handle AI Assistant question via Multi-Agent Supervisor - LEGACY, skip when async flow is active"""
+    # Always skip - the new streaming flow (start_assistant_request + poll_assistant_status) handles all requests
+    # This callback is kept as a fallback but should not be triggered
+    raise PreventUpdate
+
     if (not n_clicks and not n_submit) or not question or not question.strip():
         raise PreventUpdate
 
