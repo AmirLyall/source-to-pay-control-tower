@@ -222,7 +222,6 @@ NAV_ITEMS = [
     {"icon": "fa-file-invoice", "text": "Invoice Matching", "href": "/matching"},
     {"icon": "fa-file-contract", "text": "Compliance Intel", "href": "/compliance"},
     {"icon": "fa-robot", "text": "AI Assistant", "href": "/assistant"},
-    {"icon": "fa-comments", "text": "Genie Analytics", "href": "/genie"},
     {"icon": "fa-history", "text": "Audit Log", "href": "/audit"},
     {"icon": "fa-project-diagram", "text": "Architecture", "href": "/architecture"},
 ]
@@ -372,20 +371,17 @@ def create_home_page():
                                     "Review 3-way match exceptions",
                                     "/matching", COLOR_WARNING), md=6, lg=3, className="mb-3"),
             ]),
-            # Row 2: Compliance Intel, Genie Analytics, Audit Log, Architecture
+            # Row 2: Compliance Intel, Audit Log, Architecture
             dbc.Row([
                 dbc.Col(action_card("fa-robot", "Compliance Intel",
                                     "AI-powered document analysis",
-                                    "/compliance", "#0ea5e9"), md=6, lg=3, className="mb-3"),
-                dbc.Col(action_card("fa-comments", "Genie Analytics",
-                                    "Ask natural language questions",
-                                    "/genie", "#f59e0b"), md=6, lg=3, className="mb-3"),
+                                    "/compliance", "#0ea5e9"), md=6, lg=4, className="mb-3"),
                 dbc.Col(action_card("fa-history", "Audit Log",
                                     "Track all actions and changes",
-                                    "/audit", COLOR_MUTED), md=6, lg=3, className="mb-3"),
+                                    "/audit", COLOR_MUTED), md=6, lg=4, className="mb-3"),
                 dbc.Col(action_card("fa-sitemap", "Architecture",
                                     "View system architecture diagram",
-                                    "/architecture", "#64748b"), md=6, lg=3, className="mb-3"),
+                                    "/architecture", "#64748b"), md=6, lg=4, className="mb-3"),
             ]),
         ], className="mb-4"),
 
@@ -1640,123 +1636,6 @@ def create_assistant_page():
     ])
 
 
-# ==================== GENIE ANALYTICS PAGE ====================
-def create_genie_page():
-    """Embedded Genie Analytics with natural language chat interface"""
-    return html.Div([
-        # Header
-        dbc.Row([
-            dbc.Col([
-                html.H2("Genie Analytics", className="mb-0",
-                        style={"fontWeight": "600", "color": COLOR_DARK}),
-                html.P("Ask questions about your S2P data in natural language",
-                       className="text-muted mb-0"),
-            ]),
-            dbc.Col([
-                html.A(
-                    dbc.Button([html.I(className="fas fa-external-link-alt me-2"), "Open in Databricks"],
-                               color="secondary", size="sm", outline=True),
-                    href=f"{WORKSPACE_URL}/genie/rooms/{GENIE_SPACE_ID}",
-                    target="_blank"
-                )
-            ], width="auto", className="d-flex align-items-center"),
-        ], className="mb-4 align-items-center"),
-
-        dbc.Row([
-            # Chat Panel
-            dbc.Col([
-                dbc.Card([
-                    dbc.CardHeader([
-                        html.I(className="fas fa-comments me-2", style={"color": "#f59e0b"}),
-                        html.Span("Conversation", style={"fontWeight": "600"}),
-                        # Loading spinner in header
-                        dbc.Spinner(id="genie-spinner", size="sm", color="warning",
-                                    spinner_style={"marginLeft": "auto", "display": "none"}),
-                    ], style={"backgroundColor": "#fefce8", "display": "flex", "alignItems": "center"}),
-                    dbc.CardBody([
-                        # Chat history
-                        html.Div(id="genie-chat-history", style={
-                            "height": "400px",
-                            "overflowY": "auto",
-                            "padding": "1rem",
-                            "backgroundColor": "#f8fafc",
-                            "borderRadius": "8px",
-                            "marginBottom": "1rem"
-                        }, children=[
-                            # Welcome message
-                            html.Div([
-                                html.Div([
-                                    html.I(className="fas fa-robot me-2", style={"color": "#f59e0b"}),
-                                    html.Strong("Genie"),
-                                ], className="mb-2"),
-                                html.P([
-                                    "Hello! I'm your S2P Analytics Assistant. Ask me questions like:",
-                                    html.Ul([
-                                        html.Li("What are our top 5 suppliers by spend?"),
-                                        html.Li("How many invoices are pending approval?"),
-                                        html.Li("What's the average payment cycle time?"),
-                                        html.Li("Which suppliers have the highest risk scores?"),
-                                    ], style={"marginTop": "0.5rem", "marginBottom": "0"})
-                                ], className="mb-0", style={"color": "#475569"}),
-                            ], style={
-                                "backgroundColor": "white",
-                                "padding": "1rem",
-                                "borderRadius": "8px",
-                                "border": "1px solid #e2e8f0"
-                            })
-                        ]),
-                        # Input area with loading wrapper
-                        dcc.Loading(
-                            id="genie-input-loading",
-                            type="circle",
-                            color="#f59e0b",
-                            children=[
-                                dbc.InputGroup([
-                                    dbc.Input(
-                                        id="genie-question-input",
-                                        placeholder="Ask a question about your S2P data...",
-                                        type="text",
-                                        style={"borderRadius": "8px 0 0 8px"},
-                                        n_submit=0
-                                    ),
-                                    dbc.Button([
-                                        html.I(className="fas fa-paper-plane", id="genie-btn-icon")
-                                    ], id="genie-ask-btn", color="warning",
-                                       style={"borderRadius": "0 8px 8px 0"})
-                                ]),
-                            ]
-                        ),
-                    ])
-                ], className="shadow-sm h-100"),
-            ], md=6),
-
-            # Results Panel
-            dbc.Col([
-                dbc.Card([
-                    dbc.CardHeader([
-                        html.I(className="fas fa-table me-2", style={"color": "#0ea5e9"}),
-                        html.Span("Query Results", style={"fontWeight": "600"}),
-                        html.Span(id="genie-result-status", className="ms-auto badge bg-secondary",
-                                  style={"fontSize": "0.75rem"})
-                    ], style={"backgroundColor": "#f0f9ff", "display": "flex", "alignItems": "center"}),
-                    dbc.CardBody([
-                        # SQL display (collapsible)
-                        html.Div(id="genie-sql-display", style={"marginBottom": "1rem"}),
-                        # Results table
-                        html.Div(id="genie-results-table", style={
-                            "maxHeight": "400px",
-                            "overflowY": "auto"
-                        }),
-                    ])
-                ], className="shadow-sm h-100"),
-            ], md=6),
-        ]),
-
-        # Store for conversation state
-        dcc.Store(id="genie-conversation-store", data={"conversation_id": None, "messages": []}),
-    ])
-
-
 # ==================== PAGE ROUTING ====================
 @callback(
     Output("page-content", "children"),
@@ -1783,8 +1662,6 @@ def render_page(pathname):
         return create_assistant_page(), page_data
     elif pathname == "/audit":
         return create_audit_page(), page_data
-    elif pathname == "/genie":
-        return create_genie_page(), page_data
     elif pathname == "/architecture":
         return create_architecture_page(), page_data
     return html.Div([html.H1("404"), html.P(f"Page '{pathname}' not found.")]), page_data
@@ -4157,245 +4034,6 @@ def parse_markdown_text(text):
                 result.append(part)
 
     return result
-
-
-@callback(
-    Output("genie-chat-history", "children"),
-    Output("genie-sql-display", "children"),
-    Output("genie-results-table", "children"),
-    Output("genie-result-status", "children"),
-    Output("genie-conversation-store", "data"),
-    Output("genie-question-input", "value"),
-    Input("genie-ask-btn", "n_clicks"),
-    Input("genie-question-input", "n_submit"),
-    State("genie-question-input", "value"),
-    State("genie-chat-history", "children"),
-    State("genie-conversation-store", "data"),
-    prevent_initial_call=True
-)
-def handle_genie_question(n_clicks, n_submit, question, chat_history, conv_state):
-    """Handle Genie question and display results"""
-    if (not n_clicks and not n_submit) or not question or not question.strip():
-        raise PreventUpdate
-
-    import os
-    from databricks.sdk import WorkspaceClient
-
-    try:
-        # Get workspace client
-        w = WorkspaceClient()
-        space_id = os.getenv("GENIE_SPACE_ID", GENIE_SPACE_ID)
-
-        # Check if Genie Space is configured
-        if not space_id or space_id.strip() == "":
-            error_message = html.Div([
-                html.Div([
-                    html.I(className="fas fa-exclamation-triangle me-2", style={"color": "#f59e0b"}),
-                    html.Strong("Genie Space Not Configured"),
-                ], className="mb-2"),
-                html.P([
-                    "The Genie Space has not been configured for this app. ",
-                    "Please create a Genie Space in the Databricks UI and update the GENIE_SPACE_ID in app.yaml."
-                ], className="mb-0"),
-            ], style={
-                "backgroundColor": "#fef3c7",
-                "padding": "1rem",
-                "borderRadius": "8px",
-                "border": "1px solid #fcd34d",
-            })
-            return error_message, no_update, no_update, "Configuration Required", conv_state, ""
-
-        # Add user message to chat
-        user_message = html.Div([
-            html.Div([
-                html.I(className="fas fa-user me-2", style={"color": "#3b82f6"}),
-                html.Strong("You"),
-            ], className="mb-2"),
-            html.P(question, className="mb-0", style={"color": "#1e293b"}),
-        ], style={
-            "backgroundColor": "#eff6ff",
-            "padding": "1rem",
-            "borderRadius": "8px",
-            "border": "1px solid #bfdbfe",
-            "marginBottom": "1rem"
-        })
-
-        # Start conversation or continue
-        if conv_state.get("conversation_id"):
-            # Continue existing conversation
-            response = w.genie.create_message_and_wait(
-                space_id=space_id,
-                conversation_id=conv_state["conversation_id"],
-                content=question
-            )
-        else:
-            # Start new conversation
-            response = w.genie.start_conversation_and_wait(
-                space_id=space_id,
-                content=question
-            )
-            conv_state["conversation_id"] = response.conversation_id
-
-        # Process response
-        genie_text = ""
-        sql_query = None
-        query_result = None
-        message_id = None
-        attachment_id = None
-
-        if response.attachments:
-            for attachment in response.attachments:
-                if hasattr(attachment, 'text') and attachment.text:
-                    genie_text = attachment.text.content
-                if hasattr(attachment, 'query') and attachment.query:
-                    sql_query = attachment.query.query
-                    attachment_id = attachment.id if hasattr(attachment, 'id') else None
-
-        # Try to get the message ID for fetching results
-        if hasattr(response, 'id'):
-            message_id = response.id
-
-        # Try to fetch query results if we have the necessary IDs
-        if sql_query and conv_state.get("conversation_id") and message_id and attachment_id:
-            try:
-                query_result = w.genie.get_message_query_result(
-                    space_id=space_id,
-                    conversation_id=conv_state["conversation_id"],
-                    message_id=message_id,
-                    attachment_id=attachment_id
-                )
-            except Exception:
-                pass  # Results may not be available yet
-
-        # Build Genie response message with parsed markdown
-        parsed_text = parse_markdown_text(genie_text) if genie_text else "I've processed your query."
-
-        genie_message = html.Div([
-            html.Div([
-                html.I(className="fas fa-robot me-2", style={"color": "#f59e0b"}),
-                html.Strong("Genie"),
-            ], className="mb-2"),
-            html.Div(parsed_text, style={"color": "#475569", "lineHeight": "1.6"}),
-        ], style={
-            "backgroundColor": "white",
-            "padding": "1rem",
-            "borderRadius": "8px",
-            "border": "1px solid #e2e8f0",
-            "marginBottom": "1rem"
-        })
-
-        # Update chat history
-        if isinstance(chat_history, list):
-            new_history = chat_history + [user_message, genie_message]
-        else:
-            new_history = [chat_history, user_message, genie_message]
-
-        # Build SQL display
-        sql_display = None
-        if sql_query:
-            sql_display = html.Details([
-                html.Summary([
-                    html.I(className="fas fa-code me-2"),
-                    "View Generated SQL"
-                ], style={
-                    "cursor": "pointer", "color": "#3b82f6", "fontWeight": "600", "marginBottom": "0.5rem"
-                }),
-                html.Pre(sql_query, style={
-                    "backgroundColor": "#1e293b",
-                    "color": "#e2e8f0",
-                    "padding": "1rem",
-                    "borderRadius": "8px",
-                    "fontSize": "0.8rem",
-                    "overflowX": "auto",
-                    "whiteSpace": "pre-wrap",
-                    "marginTop": "0.5rem"
-                })
-            ], open=True)
-
-        # Build results table
-        results_table = None
-        status = "Ready"
-
-        if query_result and hasattr(query_result, 'statement_response'):
-            sr = query_result.statement_response
-            if hasattr(sr, 'result') and sr.result and hasattr(sr.result, 'data_array'):
-                columns = []
-                if hasattr(sr, 'manifest') and sr.manifest and hasattr(sr.manifest, 'schema'):
-                    columns = [col.name for col in sr.manifest.schema.columns]
-                rows = sr.result.data_array
-
-                if columns and rows:
-                    # Format numbers nicely
-                    def format_cell(val, col_name):
-                        if val is None:
-                            return ""
-                        try:
-                            # Check if it looks like a large number (currency)
-                            if 'spend' in col_name.lower() or 'amount' in col_name.lower() or 'total' in col_name.lower():
-                                num = float(val)
-                                if num >= 1_000_000:
-                                    return f"${num/1_000_000:,.2f}M"
-                                elif num >= 1_000:
-                                    return f"${num:,.0f}"
-                                return f"${num:,.2f}"
-                        except (ValueError, TypeError):
-                            pass
-                        return str(val)
-
-                    results_table = dbc.Table([
-                        html.Thead(html.Tr([
-                            html.Th(col.replace('_', ' ').title(), style={"whiteSpace": "nowrap"})
-                            for col in columns
-                        ]), style={"backgroundColor": "#f1f5f9"}),
-                        html.Tbody([
-                            html.Tr([
-                                html.Td(format_cell(cell, columns[i] if i < len(columns) else ""),
-                                       style={"whiteSpace": "nowrap"})
-                                for i, cell in enumerate(row)
-                            ])
-                            for row in rows[:100]  # Limit to 100 rows
-                        ])
-                    ], striped=True, hover=True, responsive=True, size="sm",
-                       style={"fontSize": "0.85rem"})
-                    status = f"{len(rows)} rows"
-
-        if results_table is None and sql_query:
-            # Query was generated but results not available via API
-            results_table = html.Div([
-                html.Div([
-                    html.I(className="fas fa-check-circle me-2", style={"color": COLOR_SUCCESS}),
-                    html.Strong("Query Generated Successfully")
-                ], className="mb-2"),
-                html.P("The query has been executed. See the response in the conversation for results.",
-                       className="text-muted mb-0", style={"fontSize": "0.9rem"})
-            ], style={"padding": "1rem", "backgroundColor": "#f0fdf4", "borderRadius": "8px"})
-            status = "Complete"
-
-        return new_history, sql_display, results_table, status, conv_state, ""
-
-    except Exception as e:
-        # Show error in chat
-        error_message = html.Div([
-            html.Div([
-                html.I(className="fas fa-exclamation-triangle me-2", style={"color": COLOR_DANGER}),
-                html.Strong("Error"),
-            ], className="mb-2"),
-            html.P(f"Unable to process question: {str(e)}",
-                   className="mb-0", style={"color": COLOR_DANGER}),
-        ], style={
-            "backgroundColor": "#fef2f2",
-            "padding": "1rem",
-            "borderRadius": "8px",
-            "border": "1px solid #fecaca",
-            "marginBottom": "1rem"
-        })
-
-        if isinstance(chat_history, list):
-            new_history = chat_history + [error_message]
-        else:
-            new_history = [chat_history, error_message]
-
-        return new_history, None, None, "Error", conv_state, ""
 
 
 # ==================== AI ASSISTANT VISUALIZATION HELPERS ====================
