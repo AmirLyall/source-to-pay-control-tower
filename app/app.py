@@ -371,17 +371,20 @@ def create_home_page():
                                     "Review 3-way match exceptions",
                                     "/matching", COLOR_WARNING), md=6, lg=3, className="mb-3"),
             ]),
-            # Row 2: Compliance Intel, Audit Log, Architecture
+            # Row 2: Compliance Intel, AI Assistant, Audit Log, Architecture
             dbc.Row([
                 dbc.Col(action_card("fa-robot", "Compliance Intel",
                                     "AI-powered document analysis",
-                                    "/compliance", "#0ea5e9"), md=6, lg=4, className="mb-3"),
+                                    "/compliance", "#0ea5e9"), md=6, lg=3, className="mb-3"),
+                dbc.Col(action_card("fa-comments", "AI Assistant",
+                                    "Ask questions using multi-agent AI",
+                                    "/assistant", "#8b5cf6"), md=6, lg=3, className="mb-3"),
                 dbc.Col(action_card("fa-history", "Audit Log",
                                     "Track all actions and changes",
-                                    "/audit", COLOR_MUTED), md=6, lg=4, className="mb-3"),
+                                    "/audit", COLOR_MUTED), md=6, lg=3, className="mb-3"),
                 dbc.Col(action_card("fa-sitemap", "Architecture",
                                     "View system architecture diagram",
-                                    "/architecture", "#64748b"), md=6, lg=4, className="mb-3"),
+                                    "/architecture", "#64748b"), md=6, lg=3, className="mb-3"),
             ]),
         ], className="mb-4"),
 
@@ -519,6 +522,50 @@ def create_home_page():
                         "transition": "transform 0.2s ease, box-shadow 0.2s ease", "cursor": "pointer"
                     }),
                     href=f"{WORKSPACE_URL}/genie/rooms/{GENIE_SPACE_ID}", target="_blank", style={"textDecoration": "none"}
+                ), md=6, lg=3, className="mb-2"),
+
+                dbc.Col(html.A(
+                    dbc.Card([
+                        dbc.CardBody([
+                            html.Div([
+                                html.I(className="fas fa-brain", style={"color": "#f97316", "fontSize": "1rem"}),
+                            ], style={
+                                "width": "32px", "height": "32px", "borderRadius": "8px",
+                                "backgroundColor": "#f9731615", "display": "inline-flex",
+                                "alignItems": "center", "justifyContent": "center", "marginRight": "10px"
+                            }),
+                            html.Span("Supervisor Agent", style={"fontWeight": "600", "fontSize": "0.9rem", "color": "#1e293b"}),
+                            html.I(className="fas fa-external-link-alt", style={
+                                "color": "#94a3b8", "fontSize": "0.75rem", "marginLeft": "auto"
+                            }),
+                        ], style={"padding": "0.6rem 0.8rem", "display": "flex", "alignItems": "center"})
+                    ], className="shadow-sm resource-card", style={
+                        "border": "none", "borderRadius": "8px",
+                        "transition": "transform 0.2s ease, box-shadow 0.2s ease", "cursor": "pointer"
+                    }),
+                    href=f"{WORKSPACE_URL}/ml/bricks/sa/configure/26c74dd3-fb5f-4985-8331-df769c255b7d", target="_blank", style={"textDecoration": "none"}
+                ), md=6, lg=3, className="mb-2"),
+
+                dbc.Col(html.A(
+                    dbc.Card([
+                        dbc.CardBody([
+                            html.Div([
+                                html.I(className="fas fa-stream", style={"color": "#14b8a6", "fontSize": "1rem"}),
+                            ], style={
+                                "width": "32px", "height": "32px", "borderRadius": "8px",
+                                "backgroundColor": "#14b8a615", "display": "inline-flex",
+                                "alignItems": "center", "justifyContent": "center", "marginRight": "10px"
+                            }),
+                            html.Span("Model Traces", style={"fontWeight": "600", "fontSize": "0.9rem", "color": "#1e293b"}),
+                            html.I(className="fas fa-external-link-alt", style={
+                                "color": "#94a3b8", "fontSize": "0.75rem", "marginLeft": "auto"
+                            }),
+                        ], style={"padding": "0.6rem 0.8rem", "display": "flex", "alignItems": "center"})
+                    ], className="shadow-sm resource-card", style={
+                        "border": "none", "borderRadius": "8px",
+                        "transition": "transform 0.2s ease, box-shadow 0.2s ease", "cursor": "pointer"
+                    }),
+                    href=f"{WORKSPACE_URL}/ml/experiments/3339465623033264/traces", target="_blank", style={"textDecoration": "none"}
                 ), md=6, lg=3, className="mb-2"),
             ]),
         ]),
