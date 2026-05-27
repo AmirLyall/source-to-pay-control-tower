@@ -240,6 +240,54 @@ print(f"Loaded {df.count()} compliance records")
 # COMMAND ----------
 
 # MAGIC %md
+# MAGIC ## Upload Sample Compliance PDFs
+# MAGIC
+# MAGIC Upload pre-generated compliance PDFs from the repo to the UC Volume.
+# MAGIC These PDFs are used by the app to display compliance documents.
+
+# COMMAND ----------
+
+import os
+
+# Get the repo root (assuming notebook is in notebooks/ folder)
+# In Databricks, we need to get files from the bundle's data folder
+repo_pdf_path = "../data/compliance_documents"
+
+# Volume path for supplier documents
+volume_base = f"/Volumes/{catalog}/{bronze_schema}/supplier_documents"
+
+# Check if the PDFs exist in the repo (they should be bundled with the deployment)
+try:
+    # List supplier folders
+    supplier_folders = dbutils.fs.ls(f"file:{os.path.abspath(repo_pdf_path)}")
+    uploaded_count = 0
+
+    for folder in supplier_folders:
+        if folder.isDir():
+            supplier_id = folder.name.rstrip('/')
+
+            # Find PDF files in the supplier folder
+            pdf_files = [f for f in dbutils.fs.ls(folder.path) if f.name.endswith('.pdf')]
+
+            if pdf_files:
+                # Upload the first PDF as document.pdf
+                source_path = pdf_files[0].path
+                dest_path = f"{volume_base}/{supplier_id}/document.pdf"
+
+                # Copy from local file to volume
+                dbutils.fs.cp(source_path, dest_path)
+                print(f"Uploaded: {supplier_id}/document.pdf")
+                uploaded_count += 1
+
+    print(f"\n✓ Uploaded {uploaded_count} compliance PDFs to {volume_base}")
+
+except Exception as e:
+    print(f"Note: Could not upload PDFs from repo: {e}")
+    print("PDFs can be uploaded manually or via the app's upload feature.")
+
+# COMMAND ----------
+
+# MAGIC %md
 # MAGIC ## Verify Data
 
 # COMMAND ----------
