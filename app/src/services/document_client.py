@@ -56,14 +56,15 @@ class DocumentClient:
         # Poll for completion
         while time.time() - start_time < max_wait_seconds:
             status = w.statement_execution.get_statement(statement_id)
+            state_val = status.status.state.value if hasattr(status.status.state, 'value') else str(status.status.state)
 
-            if status.status.state.value in ("SUCCEEDED",):
+            if state_val in ("SUCCEEDED",):
                 return status
-            elif status.status.state.value in ("FAILED", "CANCELED", "CLOSED"):
+            elif state_val in ("FAILED", "CANCELED", "CLOSED"):
                 raise Exception(f"Query failed: {status.status.error.message if status.status.error else 'Unknown error'}")
 
             # Still running, wait and poll again
-            time.sleep(2)
+            time.sleep(1)  # Reduced from 2s for faster response
 
         raise Exception(f"Query timed out after {max_wait_seconds} seconds")
 
@@ -141,7 +142,7 @@ class DocumentClient:
         if cert_type_filter and cert_type_filter != "ALL":
             where_clauses.append(f"certification_type = '{cert_type_filter}'")
         if supplier_filter:
-            where_clauses.append(f"supplier_id = '{supplier_filter}'")
+            where_clauses.append(f"supplier_name = '{supplier_filter}'")
 
         query = f"""
         SELECT
@@ -322,11 +323,12 @@ class DocumentClient:
             from io import BytesIO
             w.files.upload(volume_path, BytesIO(file_content), overwrite=True)
 
+            import time as timing_module
             print(f"Upload complete. Parsing document...")
 
             # Step 2: Parse document with ai_parse_document
             # Use read_files to get binary content, then pass to ai_parse_document
-            # Valid options: clientId, descriptionElementTypes, imageOutputPath, pageRange, version
+            parse_start = timing_module.time()
             parse_query = f"""
             SELECT ai_parse_document(
                 content
@@ -334,7 +336,7 @@ class DocumentClient:
             FROM read_files('{volume_path}', format => 'binaryFile')
             """
 
-            parse_result = self._execute_sql_async(parse_query, max_wait_seconds=120)
+            parse_result = self._execute_sql_async(parse_query, max_wait_seconds=90)
             parse_rows = self._parse_result(parse_result)
 
             if not parse_rows or not parse_rows[0].get('parsed_content'):
@@ -344,18 +346,20 @@ class DocumentClient:
                 }
 
             parsed_content = parse_rows[0]['parsed_content']
-            print(f"Parsed {len(parsed_content)} characters. Extracting compliance fields...")
+            parse_end = timing_module.time()
+            print(f"Parsed {len(parsed_content)} characters in {parse_end - parse_start:.1f}s. Extracting compliance fields...")
 
             # Step 3: Extract structured fields with ai_query
             # Escape single quotes for SQL
+            extract_start = timing_module.time()
             escaped_content = parsed_content.replace("'", "''")
-            # Truncate if too long (keep first 15000 chars for context window)
-            if len(escaped_content) > 15000:
-                escaped_content = escaped_content[:15000] + "... [truncated]"
+            # Truncate if too long (reduced to 8000 chars for faster LLM processing)
+            if len(escaped_content) > 8000:
+                escaped_content = escaped_content[:8000] + "... [truncated]"
 
             extract_query = f"""
             SELECT ai_query(
-                'databricks-claude-sonnet-4',
+                'databricks-meta-llama-3-3-70b-instruct',  -- Faster than Claude Sonnet
                 'You are a compliance document analyzer. Extract information from the following document and return a JSON object with these exact fields:
 
                 - document_type: One of ISO_9001, ISO_14001, ISO_27001, SAFETY, AUDIT, SOC2, or OTHER
@@ -376,7 +380,9 @@ class DocumentClient:
             ) AS extracted_json
             """
 
-            extract_result = self._execute_sql_async(extract_query, max_wait_seconds=90)
+            extract_result = self._execute_sql_async(extract_query, max_wait_seconds=60)
+            extract_end = timing_module.time()
+            print(f"AI extraction completed in {extract_end - extract_start:.1f}s")
             extract_rows = self._parse_result(extract_result)
 
             if not extract_rows:
@@ -418,7 +424,8 @@ class DocumentClient:
             if not isinstance(extracted_data.get('compliance_gaps'), list):
                 extracted_data['compliance_gaps'] = []
 
-            print(f"Extraction complete: {extracted_data.get('document_type')} for {extracted_data.get('supplier_name')}")
+            total_time = timing_module.time() - parse_start
+            print(f"Extraction complete: {extracted_data.get('document_type')} for {extracted_data.get('supplier_name')} (total: {total_time:.1f}s)")
 
             return {
                 "success": True,
@@ -495,6 +502,10 @@ class DocumentClient:
             certifying_body = (data.get('certifying_body') or '').replace("'", "''")
             scope = (data.get('scope') or '').replace("'", "''")
             issue_date = data.get('issue_date') or datetime.now().strftime('%Y-%m-%d')
+
+            # Debug: Log exactly what we're saving
+            print(f"[DEBUG SAVE] Input data supplier_name: '{data.get('supplier_name')}'")
+            print(f"[DEBUG SAVE] Escaped supplier_name for INSERT: '{supplier_name}'")
             audit_score = data.get('audit_score')
             compliance_gaps = data.get('compliance_gaps', [])
             volume_path = (data.get('volume_path') or '').replace("'", "''")

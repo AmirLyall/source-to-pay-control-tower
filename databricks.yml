@@ -146,6 +146,26 @@ targets:
       lakebase_endpoint: ep-blue-forest-d2qtgst1.database.us-east-1.cloud.databricks.com
       lakebase_endpoint_path: projects/s2p-operations-db/branches/production/endpoints/primary
 
+  # Sandbox target (fe-sandbox-classic-sandbox-7osbzw)
+  sandbox:
+    mode: development
+    workspace:
+      host: https://fe-sandbox-classic-sandbox-7osbzw.cloud.databricks.com
+      profile: fe-sandbox-classic-sandbox
+    variables:
+      catalog: classic_sandbox_7osbzw_catalog
+      warehouse_id: c5997eb0191f3cc2
+      workspace_org_id: "7474654841493373"
+      # These will be set after initial deploy / manual creation
+      genie_space_id: 01f15610dd581baabf497b0198433daa
+      pipeline_id: 922568db-6094-4f91-a6a9-fc0b9cc3dc57
+      dashboard_id: 01f15606ed39125d9214846fcf0ea1d4
+      # Lakebase settings
+      lakebase_project_id: 441e60d3-682f-4fa9-a484-a7d79c675382
+      lakebase_branch_id: br-green-hat-d1y30q1q
+      lakebase_endpoint: ep-damp-recipe-d17hqypb.database.us-west-2.cloud.databricks.com
+      lakebase_endpoint_path: projects/s2p-operations-db/branches/production/endpoints/primary
+
   # Production target (to be configured for target workspace)
   prod:
     mode: production

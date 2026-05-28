@@ -3248,7 +3248,7 @@ def load_compliance_page_data(pathname, refresh_clicks):
 
         # Get supplier dropdown options
         suppliers = document_client.get_supplier_dropdown_options()
-        supplier_options = [{"label": f"{s['supplier_id']} - {s['supplier_name']}", "value": s['supplier_id']}
+        supplier_options = [{"label": s['supplier_name'], "value": s['supplier_name']}
                           for s in suppliers]
 
         # Get expiring certifications
@@ -3366,10 +3366,14 @@ def update_compliance_table(pathname, refresh_clicks, status_filter, type_filter
             else:
                 expiry_display = html.Small("—", className="text-muted")
 
+            # Truncate supplier name with ellipsis if too long
+            supplier_name = rec.get('supplier_name', '')
+            display_name = supplier_name[:25] + '...' if len(supplier_name) > 25 else supplier_name
+
             rows.append(html.Tr([
                 html.Td([
-                    html.Div(rec.get('supplier_name', '')[:18], className="fw-bold"),
-                    html.Small(rec.get('supplier_id', ''), className="text-muted"),
+                    html.Div(display_name, className="fw-bold", title=supplier_name),
+                    html.Small(rec.get('compliance_id', ''), className="text-muted"),
                 ]),
                 html.Td(dbc.Badge(cert_type, color="light", text_color="dark")),
                 html.Td(dbc.Badge(status, color=status_colors.get(status, "secondary"))),
@@ -3663,16 +3667,17 @@ def handle_document_upload(contents, filename):
                             html.Pre(
                                 data.get('raw_parse_preview', 'No preview available'),
                                 style={
-                                    "backgroundColor": "#1e1e1e",
-                                    "color": "#d4d4d4",
+                                    "backgroundColor": "#ffffff",
+                                    "color": "#000000",
                                     "padding": "0.75rem",
                                     "borderRadius": "4px",
-                                    "fontSize": "0.7rem",
-                                    "maxHeight": "200px",
+                                    "fontSize": "0.85rem",
+                                    "maxHeight": "250px",
                                     "overflow": "auto",
                                     "whiteSpace": "pre-wrap",
                                     "wordBreak": "break-word",
-                                    "marginTop": "0.5rem"
+                                    "marginTop": "0.5rem",
+                                    "border": "1px solid #dee2e6"
                                 }
                             )
                         ])
@@ -3740,6 +3745,10 @@ def save_compliance_record(save_clicks, replace_clicks, extracted_data, duplicat
     try:
         supplier_name = extracted_data.get('supplier_name', 'Unknown')
         cert_number = extracted_data.get('certificate_number', '')
+
+        # Debug: Log what's in the extracted_data store
+        print(f"[DEBUG CALLBACK] extracted_data keys: {list(extracted_data.keys())}")
+        print(f"[DEBUG CALLBACK] supplier_name from store: '{supplier_name}'")
 
         # Check if this is a replace action
         if triggered_id == "replace-record-btn" and duplicate_data:
@@ -3827,19 +3836,27 @@ def save_compliance_record(save_clicks, replace_clicks, extracted_data, duplicat
 def handle_delete_record(delete_clicks):
     """Handle delete button clicks from Document Details"""
     ctx = dash.callback_context
+    print(f"[DEBUG DELETE] triggered: {ctx.triggered}")
+    print(f"[DEBUG DELETE] delete_clicks: {delete_clicks}")
+
     if not ctx.triggered or not any(c for c in (delete_clicks or []) if c):
+        print("[DEBUG DELETE] No valid clicks, raising PreventUpdate")
         raise PreventUpdate
 
     try:
         triggered_id = ctx.triggered[0]['prop_id']
+        print(f"[DEBUG DELETE] triggered_id: {triggered_id}")
         id_str = triggered_id.replace('.n_clicks', '')
         id_dict = json.loads(id_str)
         record_data = json.loads(id_dict.get('index', '{}'))
+        print(f"[DEBUG DELETE] record_data: {record_data}")
 
         compliance_id = record_data.get('compliance_id')
         supplier_name = record_data.get('supplier_name', 'Unknown')
+        print(f"[DEBUG DELETE] compliance_id: {compliance_id}, supplier_name: {supplier_name}")
 
         if not compliance_id:
+            print("[DEBUG DELETE] No compliance_id, raising PreventUpdate")
             raise PreventUpdate
 
         # Delete the record
@@ -3885,10 +3902,14 @@ def handle_delete_record(delete_clicks):
                     else:
                         expiry_display = html.Small("—", className="text-muted")
 
+                    # Truncate supplier name with ellipsis if too long
+                    rec_supplier_name = rec.get('supplier_name', '')
+                    rec_display_name = rec_supplier_name[:25] + '...' if len(rec_supplier_name) > 25 else rec_supplier_name
+
                     rows.append(html.Tr([
                         html.Td([
-                            html.Div(rec.get('supplier_name', '')[:18], className="fw-bold"),
-                            html.Small(rec.get('supplier_id', ''), className="text-muted"),
+                            html.Div(rec_display_name, className="fw-bold", title=rec_supplier_name),
+                            html.Small(rec.get('compliance_id', ''), className="text-muted"),
                         ]),
                         html.Td(dbc.Badge(cert_type, color="light", text_color="dark")),
                         html.Td(dbc.Badge(status, color=status_colors.get(status, "secondary"))),
@@ -5559,7 +5580,7 @@ def handle_scenario_change_confirmation(
     confirm_clicks, cancel_clicks, ai_store, modal_open, pending, previous
 ):
     """Handle confirmation when user modifies inputs after AI summary exists"""
-    ctx = callback_context
+    ctx = dash.callback_context
     if not ctx.triggered:
         raise PreventUpdate
 

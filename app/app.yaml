@@ -5,7 +5,7 @@ command:
 env:
   # Unity Catalog
   - name: S2P_CATALOG
-    value: classic_stable_yjf2bi_catalog
+    value: classic_sandbox_7osbzw_catalog
   - name: S2P_BRONZE_SCHEMA
     value: s2p_bronze
   - name: S2P_SILVER_SCHEMA
@@ -17,72 +17,64 @@ env:
 
   # SQL Warehouse
   - name: S2P_WAREHOUSE_ID
-    value: e77668d9394d2650
+    value: c5997eb0191f3cc2
 
   # Genie Space
   - name: GENIE_SPACE_ID
-    value: "01f13e95ef861e4aaac6a3202a83ef36"
+    value: "01f15610dd581baabf497b0198433daa"
 
   # Pipeline
   - name: S2P_PIPELINE_ID
-    value: b25b4052-b1fe-41a1-9498-7d929c3626b8
+    value: 922568db-6094-4f91-a6a9-fc0b9cc3dc57
 
   # Dashboard
   - name: S2P_DASHBOARD_ID
-    value: "01f139b322db1baf8beb227127e28e15"
+    value: 01f15606ed39125d9214846fcf0ea1d4
 
   # Model Serving
   - name: S2P_MODEL_ENDPOINT
     value: supplier-risk-scorer
 
-  # Multi-Agent Supervisor
+  # Multi-Agent Supervisor (create manually if needed)
   - name: S2P_MAS_ENDPOINT
-    value: mas-26c74dd3-endpoint
+    value: ""
   - name: S2P_KA_TILE_ID
-    value: 8d4622dd-f69a-4cfd-89b9-388833757679
+    value: ""
 
   # Lakebase
   - name: S2P_LAKEBASE_PROJECT
     value: s2p-operations-db
   - name: S2P_LAKEBASE_PROJECT_ID
-    value: 52a935fe-0e24-4740-8cfd-648cfe194201
+    value: 441e60d3-682f-4fa9-a484-a7d79c675382
   - name: S2P_LAKEBASE_BRANCH_ID
-    value: br-morning-tree-d2uh6ebp
+    value: br-green-hat-d1y30q1q
   - name: S2P_LAKEBASE_ENDPOINT
-    value: ep-blue-forest-d2qtgst1.database.us-east-1.cloud.databricks.com
+    value: ep-damp-recipe-d17hqypb.database.us-west-2.cloud.databricks.com
   - name: S2P_LAKEBASE_ENDPOINT_PATH
     value: projects/s2p-operations-db/branches/production/endpoints/primary
 
   # Workspace
   - name: S2P_WORKSPACE_ORG_ID
-    value: "7474652238040987"
+    value: "7474654841493373"
 
   # Volumes
   - name: S2P_RAW_DATA_VOLUME
-    value: /Volumes/classic_stable_yjf2bi_catalog/s2p_bronze/raw_data
+    value: /Volumes/classic_sandbox_7osbzw_catalog/s2p_bronze/raw_data
   - name: S2P_SUPPLIER_DOCS_VOLUME
-    value: /Volumes/classic_stable_yjf2bi_catalog/s2p_bronze/supplier_documents
+    value: /Volumes/classic_sandbox_7osbzw_catalog/s2p_bronze/supplier_documents
 
 resources:
   - name: sql-warehouse
     sql_warehouse:
-      id: e77668d9394d2650
+      id: c5997eb0191f3cc2
       permission: CAN_USE
   - name: serving-endpoint
     serving_endpoint:
       name: supplier-risk-scorer
       permission: CAN_QUERY
-  - name: mas-endpoint
-    serving_endpoint:
-      name: mas-26c74dd3-endpoint
-      permission: CAN_QUERY
-  - name: ka-endpoint
-    serving_endpoint:
-      name: ka-8d4622dd-endpoint
-      permission: CAN_QUERY
   - name: supplier-documents
     volume:
-      catalog_name: classic_stable_yjf2bi_catalog
+      catalog_name: classic_sandbox_7osbzw_catalog
       schema_name: s2p_bronze
       volume_name: supplier_documents
       permission: READ_WRITE
